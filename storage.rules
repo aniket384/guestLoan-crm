@@ -1,0 +1,10 @@
+rules_version = '2';
+// Documents are uploaded and streamed only by the server (Admin SDK) after
+// permission checks. No direct client access; no public links.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

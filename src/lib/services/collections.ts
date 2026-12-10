@@ -1,0 +1,283 @@
+import { pageOf, scanAll } from "./paging";
+import "server-only";
+import { createHash } from "crypto";
+import { audit, cursorSnap, db, COL, nowIso, plain } from "./base";
+import { addDays, diffDays, todayStr } from "@/lib/dates";
+import { can } from "@/lib/auth/permissions";
+import { ApiError, badRequest, notFound } from "@/lib/auth/guard";
+import type { SessionUser } from "@/lib/auth/session";
+import type { CollectionDoc, CustomerDoc, EmiDoc } from "@/lib/types";
+import { getCustomer, getInquiryRaw, addHistory, panHash } from "./inquiries";
+import { getSettings } from "./settings";
+import { maskPan } from "@/lib/pan";
+
+export type EmiView = EmiDoc & {
+  outstandingMinor: number;
+  overdueDays: number;
+  displayStatus: "Paid" | "Partially Paid" | "Overdue" | "Due Today" | "Upcoming";
+};
+
+export function decorate(e: EmiDoc, today: string): EmiView {
+  const outstandingMinor = e.amountMinor - e.paidMinor;
+  const overdueDays = e.open && e.dueDate < today ? diffDays(today, e.dueDate) : 0;
+  let displayStatus: EmiView["displayStatus"] = "Upcoming";
+  if (!e.open) displayStatus = "Paid";
+  else if (e.dueDate < today) displayStatus = "Overdue";
+  else if (e.dueDate === today) displayStatus = "Due Today";
+  else if (e.paidMinor > 0) displayStatus = "Partially Paid";
+  return { ...e, outstandingMinor, overdueDays, displayStatus };
+}
+
+export function addMonths(date: string, n: number): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const total = m - 1 + n;
+  const ny = y + Math.floor(total / 12);
+  const nm = ((total % 12) + 12) % 12;
+  const last = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();
+  return `${ny}-${String(nm + 1).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
+}
+
+async function emiAccess(actor: SessionUser, e: Pick<EmiDoc, "assignedAgentId">) {
+  if (actor.role !== "ADMIN" && e.assignedAgentId !== actor.uid) throw notFound("EMI not found");
+}
+
+export async function createEmis(actor: SessionUser, input: { inquiryId: string; dueDate: string; amountMinor: number; count: number; installmentNo?: number }) {
+  const inq = await getInquiryRaw(actor, input.inquiryId);
+  if (inq.archived) throw badRequest("Inquiry is archived");
+  const start = input.installmentNo ?? 1;
+  const now = nowIso();
+  const b = db().batch();
+  const ids: string[] = [];
+  for (let i = 0; i < input.count; i++) {
+    const ref = db().collection(COL.emiRecords).doc();
+    ids.push(ref.id);
+    b.set(ref, {
+      inquiryId: inq.id, customerId: inq.customerId, customerName: inq.customerName, customerPhone: inq.customerPhone,
+      assignedAgentId: inq.assignedAgentId, assignedAgentName: inq.assignedAgentName,
+      installmentNo: start + i, dueDate: addMonths(input.dueDate, i), amountMinor: input.amountMinor, paidMinor: 0, open: true,
+      createdBy: actor.uid, createdAt: now, updatedAt: now,
+    });
+  }
+  await b.commit();
+  await addHistory(inq.id, actor, "emi", `Added ${input.count} EMI record(s) from ${input.dueDate}`);
+  await audit(actor, "emi.create", "emi", ids[0], `${input.count} EMI(s) for ${inq.inquiryNo}`, { amountMinor: input.amountMinor });
+  return { ids };
+}
+
+export async function updateEmi(actor: SessionUser, id: string, patch: { dueDate?: string; amountMinor?: number }) {
+  const ref = db().collection(COL.emiRecords).doc(id);
+  await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw notFound("EMI not found");
+    const e = s.data() as EmiDoc;
+    await emiAccess(actor, e);
+    if (e.paidMinor > 0) throw new ApiError(409, "EMI with recorded payments cannot be edited");
+    tx.update(ref, { ...(patch.dueDate ? { dueDate: patch.dueDate } : {}), ...(patch.amountMinor ? { amountMinor: patch.amountMinor } : {}), updatedAt: nowIso() });
+    await audit(actor, "emi.update", "emi", id, `EMI #${e.installmentNo} updated`, patch, tx);
+  });
+  return { ok: true };
+}
+
+export async function deleteEmi(actor: SessionUser, id: string) {
+  const ref = db().collection(COL.emiRecords).doc(id);
+  const s = await ref.get();
+  if (!s.exists) throw notFound("EMI not found");
+  const e = s.data() as EmiDoc;
+  await emiAccess(actor, e);
+  const pay = await db().collection(COL.collections).where("emiId", "==", id).limit(1).get();
+  if (e.paidMinor > 0 || !pay.empty) throw new ApiError(409, "EMI with payment history cannot be deleted");
+  await ref.delete();
+  await audit(actor, "emi.delete", "emi", id, `EMI #${e.installmentNo} deleted for ${e.customerName}`);
+  return { ok: true };
+}
+
+export type EmiFilters = { status?: string; agentId?: string; inquiryId?: string; from?: string; to?: string; cursor?: string | null; limit?: number };
+
+export async function listEmis(actor: SessionUser, f: EmiFilters) {
+  const settings = await getSettings();
+  const today = todayStr(settings.timezone);
+  const limit = Math.min(f.limit ?? 25, 100);
+  let q: FirebaseFirestore.Query = db().collection(COL.emiRecords);
+  const scoped = actor.role === "ADMIN" ? f.agentId : actor.uid;
+  if (scoped) q = q.where("assignedAgentId", "==", scoped);
+  let memFilter: ((e: EmiView) => boolean) | null = null;
+  if (f.inquiryId) {
+    q = q.where("inquiryId", "==", f.inquiryId);
+    if (f.status) memFilter = statusFilter(f.status, today);
+  } else {
+    switch (f.status) {
+      case "paid": q = q.where("open", "==", false); break;
+      case "overdue": q = q.where("open", "==", true).where("dueDate", "<", today); break;
+      case "due_today": q = q.where("open", "==", true).where("dueDate", "==", today); break;
+      case "upcoming": q = q.where("open", "==", true).where("dueDate", ">", today); break;
+      case "open": q = q.where("open", "==", true); break;
+    }
+  }
+  if (f.from) q = q.where("dueDate", ">=", f.from);
+  if (f.to) q = q.where("dueDate", "<=", f.to);
+  q = q.orderBy("dueDate", f.status === "paid" ? "desc" : "asc");
+  let query = q.limit(limit + 1);
+  const cs = await cursorSnap(f.cursor, COL.emiRecords);
+  if (cs) query = q.startAfter(cs).limit(limit + 1);
+  const res = await query.get();
+  const docs = res.docs.slice(0, limit);
+  let items = docs.map((d) => decorate(plain<EmiDoc>(d.data(), d.id), today));
+  if (memFilter) items = items.filter(memFilter);
+  return { items, nextCursor: res.docs.length > limit ? docs[docs.length - 1].ref.path : null, today };
+}
+
+function statusFilter(s: string, today: string): (e: EmiView) => boolean {
+  return (e) => {
+    if (s === "paid") return !e.open;
+    if (s === "overdue") return e.displayStatus === "Overdue";
+    if (s === "due_today") return e.displayStatus === "Due Today";
+    if (s === "upcoming") return e.open && e.dueDate > today;
+    if (s === "open") return e.open;
+    return true;
+  };
+}
+
+const txnDocId = (platform: string, txn: string) => "txn_" + createHash("sha1").update(`${platform.toLowerCase()}|${txn.toLowerCase()}`).digest("hex");
+
+export async function recordCollection(
+  actor: SessionUser,
+  input: { emiId: string; amountMinor: number; collectedDate: string; transactionId: string; platform: string; paymentMode: string; remarks: string },
+) {
+  const settings = await getSettings();
+  const today = todayStr(settings.timezone);
+  if (input.collectedDate > today) throw badRequest("Collection date cannot be in the future");
+  if (input.paymentMode.toLowerCase() !== "cash" && !input.transactionId) throw badRequest("Transaction ID is required for non-cash payments");
+  const emiRef = db().collection(COL.emiRecords).doc(input.emiId);
+  const colRef = db().collection(COL.collections).doc();
+  const ledgerRef = db().collection(COL.paymentRecords).doc(input.transactionId ? txnDocId(input.platform, input.transactionId) : colRef.id);
+  await db().runTransaction(async (tx) => {
+    const es = await tx.get(emiRef);
+    if (!es.exists) throw notFound("EMI not found");
+    const e = es.data() as EmiDoc;
+    await emiAccess(actor, e);
+    const outstanding = e.amountMinor - e.paidMinor;
+    if (!e.open || outstanding <= 0) throw new ApiError(409, "EMI is already fully paid");
+    if (input.amountMinor > outstanding) throw badRequest("Amount exceeds outstanding balance");
+    const dup = await tx.get(ledgerRef);
+    if (dup.exists) throw new ApiError(409, "This transaction ID has already been recorded for this platform");
+    const paid = e.paidMinor + input.amountMinor;
+    const now = nowIso();
+    tx.update(emiRef, { paidMinor: paid, open: paid < e.amountMinor, updatedAt: now });
+    const col = {
+      emiId: input.emiId, inquiryId: e.inquiryId, customerId: e.customerId, customerName: e.customerName, assignedAgentId: e.assignedAgentId,
+      amountMinor: input.amountMinor, collectedDate: input.collectedDate, transactionId: input.transactionId, platform: input.platform,
+      paymentMode: input.paymentMode, enteredBy: actor.uid, enteredByName: actor.name, remarks: input.remarks, status: "Completed", installmentNo: e.installmentNo, createdAt: now,
+    };
+    tx.set(colRef, col);
+    // Immutable ledger entry: never updated or deleted (rules deny client writes; no API deletes).
+    tx.set(ledgerRef, { ...col, collectionId: colRef.id, immutable: true });
+    await audit(actor, "collection.record", "collection", colRef.id, `Collected ${input.amountMinor / 100} for ${e.customerName} EMI #${e.installmentNo}`, { transactionId: input.transactionId, platform: input.platform }, tx);
+  });
+  return { id: colRef.id };
+}
+
+export async function listCollections(actor: SessionUser, f: { from: string; to: string; agentId?: string }) {
+  let q: FirebaseFirestore.Query = db().collection(COL.collections);
+  const scoped = actor.role === "ADMIN" ? f.agentId : actor.uid;
+  if (scoped) q = q.where("assignedAgentId", "==", scoped);
+  const { docs, incomplete } = await scanAll(q.where("collectedDate", ">=", f.from).where("collectedDate", "<=", f.to).orderBy("collectedDate", "desc"));
+  return { cols: docs.map((d) => plain<CollectionDoc>(d.data(), d.id)), incomplete };
+}
+
+export async function emiHistory(actor: SessionUser, emiId: string) {
+  const es = await db().collection(COL.emiRecords).doc(emiId).get();
+  if (!es.exists) throw notFound("EMI not found");
+  await emiAccess(actor, es.data() as EmiDoc);
+  const snap = await db().collection(COL.collections).where("emiId", "==", emiId).get();
+  return snap.docs.map((d) => plain<CollectionDoc>(d.data(), d.id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/** Defaulters: customers with overdue open EMIs. PAN search needs the full PAN unless the user may view full PANs. */
+export async function listDefaulters(actor: SessionUser, panQuery?: string, page: { limit: number; offset: number } = { limit: 100, offset: 0 }) {
+  const settings = await getSettings();
+  const today = todayStr(settings.timezone);
+  let q: FirebaseFirestore.Query = db().collection(COL.emiRecords).where("open", "==", true).where("dueDate", "<", today);
+  if (actor.role !== "ADMIN") q = q.where("assignedAgentId", "==", actor.uid);
+  const { docs, incomplete } = await scanAll(q.orderBy("dueDate", "asc"));
+  const emis = docs.map((d) => decorate(plain<EmiDoc>(d.data(), d.id), today));
+  const custIds = [...new Set(emis.map((e) => e.customerId))];
+  const custSnaps = custIds.length ? await db().getAll(...custIds.map((id) => db().collection(COL.customers).doc(id))) : [];
+  const custMap = new Map(custSnaps.filter((s) => s.exists).map((s) => [s.id, s.data() as CustomerDoc]));
+  const fullPan = can(actor, "collections.view_full_pan");
+  const pq = panQuery?.trim().toUpperCase();
+  if (pq && !fullPan && pq.length !== 10) throw badRequest("Enter the complete 10-character PAN to search");
+  const rows = custIds.map((cid) => {
+    const c = custMap.get(cid);
+    const list = emis.filter((e) => e.customerId === cid);
+    const outstanding = list.reduce((s, e) => s + e.outstandingMinor, 0);
+    const oldest = list[0];
+    return {
+      customerId: cid, customerName: c?.name ?? list[0].customerName, phone: c?.phone ?? list[0].customerPhone,
+      panMasked: maskPan(c?.pan), pan: fullPan ? c?.pan ?? null : undefined, _pan: c?.pan ?? "",
+      inquiryId: oldest.inquiryId, assignedAgentName: oldest.assignedAgentName, emiDueDate: oldest.dueDate, overdueDays: Math.max(...list.map((e) => e.overdueDays)),
+      overdueEmis: list.length, outstandingMinor: outstanding,
+      collectionStatus: list.some((e) => e.paidMinor > 0) ? "Partially Collected" : "Not Collected",
+    };
+  });
+  const filtered = pq ? rows.filter((r) => (fullPan ? r._pan.includes(pq) : r._pan === pq)) : rows;
+  const sorted = filtered.map(({ _pan, ...r }) => (void _pan, r)).sort((a, b) => b.overdueDays - a.overdueDays);
+  return pageOf(sorted, page, incomplete);
+}
+
+export async function collectionSummary(actor: SessionUser, from: string, to: string, agentId?: string, page: { limit: number; offset: number } = { limit: 100, offset: 0 }) {
+  const settings = await getSettings();
+  const today = todayStr(settings.timezone);
+  const { cols, incomplete } = await listCollections(actor, { from, to, agentId });
+  const scoped = actor.role === "ADMIN" ? agentId : actor.uid;
+  const base = () => {
+    let q: FirebaseFirestore.Query = db().collection(COL.emiRecords).where("open", "==", true);
+    if (scoped) q = q.where("assignedAgentId", "==", scoped);
+    return q;
+  };
+  const [pending, overdue] = await Promise.all([base().where("dueDate", ">=", today).count().get(), base().where("dueDate", "<", today).count().get()]);
+  const byAgent = new Map<string, { agent: string; count: number; amountMinor: number }>();
+  for (const c of cols) {
+    const key = c.enteredBy;
+    const cur = byAgent.get(key) ?? { agent: c.enteredByName, count: 0, amountMinor: 0 };
+    cur.count++; cur.amountMinor += c.amountMinor;
+    byAgent.set(key, cur);
+  }
+  const byDay = new Map<string, number>();
+  for (const c of cols) byDay.set(c.collectedDate, (byDay.get(c.collectedDate) ?? 0) + c.amountMinor);
+  return {
+    totalMinor: cols.reduce((s, c) => s + c.amountMinor, 0), count: cols.length,
+    pending: pending.data().count, overdue: overdue.data().count,
+    byAgent: [...byAgent.values()].sort((a, b) => b.amountMinor - a.amountMinor),
+    byDay: [...byDay.entries()].sort().map(([date, amountMinor]) => ({ date, amountMinor })),
+    ...(() => { const { items, meta } = pageOf(cols, page, incomplete); return { transactions: items, meta }; })(),
+  };
+}
+
+// ---------- Fee updates ----------
+export async function listFeeUpdates(page: { limit: number; offset: number } = { limit: 100, offset: 0 }) {
+  const { docs, incomplete } = await scanAll(db().collection(COL.feeUpdates).orderBy("dueDate", "asc"));
+  return pageOf(docs.map((d) => plain<{ id: string; title: string; dueDate: string; remarks: string; status: "Scheduled" | "Updated"; updatedDate?: string; updatedByName?: string }>(d.data(), d.id)), page, incomplete);
+}
+export async function createFeeUpdate(actor: SessionUser, v: { title: string; dueDate: string; remarks: string }) {
+  const ref = db().collection(COL.feeUpdates).doc();
+  await ref.set({ ...v, status: "Scheduled", createdBy: actor.uid, createdAt: nowIso() });
+  await audit(actor, "feeUpdate.create", "feeUpdate", ref.id, `Scheduled fee update: ${v.title}`);
+  return { id: ref.id };
+}
+export async function completeFeeUpdate(actor: SessionUser, id: string, v: { updatedDate: string; remarks: string }) {
+  const ref = db().collection(COL.feeUpdates).doc(id);
+  if (!(await ref.get()).exists) throw notFound("Fee update not found");
+  await ref.update({ status: "Updated", updatedDate: v.updatedDate, completionRemarks: v.remarks, updatedBy: actor.uid, updatedByName: actor.name, updatedAt: nowIso() });
+  await audit(actor, "feeUpdate.complete", "feeUpdate", id, "Fee update marked as updated");
+  return { ok: true };
+}
+export async function deleteFeeUpdate(actor: SessionUser, id: string) {
+  const ref = db().collection(COL.feeUpdates).doc(id);
+  const s = await ref.get();
+  if (!s.exists) throw notFound("Fee update not found");
+  if (s.data()!.status === "Updated") throw new ApiError(409, "Completed fee updates are kept for audit");
+  await ref.delete();
+  await audit(actor, "feeUpdate.delete", "feeUpdate", id, "Scheduled fee update removed");
+  return { ok: true };
+}
+void addDays; void panHash; void getCustomer;

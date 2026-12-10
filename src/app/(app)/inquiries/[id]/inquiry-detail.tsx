@@ -1,0 +1,223 @@
+"use client";
+import "@/lib/zod-config";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { Archive, ArchiveRestore, ArrowLeft, Mail, MapPin, Pencil, Phone, Plus, UserCog, Briefcase, CalendarDays, IdCard } from "lucide-react";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { StatusBadge } from "@/components/ui/badge";
+import { Modal } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/label";
+import { Select, Textarea } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/states";
+import { CustomerFields, toCustomerPayload, type CustomerFormValues } from "@/components/crm/customer-fields";
+import { Checklist, type ChecklistData } from "@/components/crm/checklist";
+import { AddEmiDialog, RecordPaymentDialog } from "@/components/crm/emi-dialogs";
+import { useFetch } from "@/components/crm/use-fetch";
+import { api, act } from "@/lib/api-client";
+import { INQUIRY_STATUSES } from "@/lib/constants";
+import { PAN_REGEX } from "@/lib/pan";
+import { fmtDate, fmtDateTime } from "@/lib/dates";
+import { formatMinor } from "@/lib/money";
+import type { CustomerDoc, InquiryDoc } from "@/lib/types";
+import type { EmiView } from "@/lib/services/collections";
+
+type Detail = { inquiry: InquiryDoc; customer: (CustomerDoc & { panMasked: string; hasPan: boolean }) | null; history: { id: string; type: string; text: string; byName: string; at: string }[] };
+type Perms = Record<string, boolean>;
+
+const editSchema = z.object({
+  name: z.string().trim().min(2, "Enter the customer name"),
+  email: z.string().trim().email("Enter a valid email"),
+  phone: z.string().trim().regex(/^[0-9+\-\s]{10,15}$/, "Enter a valid mobile number"),
+  address: z.string().trim().min(5, "Enter the residential address"),
+  officeAddress: z.string().optional(),
+  pan: z.string().trim().toUpperCase().refine((v) => !v || PAN_REGEX.test(v), "Invalid PAN format").optional(),
+  residenceType: z.enum(["Owned", "Rented", ""]).optional(),
+  salaryDate: z.string().optional().refine((v) => !v || (Number(v) >= 1 && Number(v) <= 31), "Enter 1–31"),
+});
+
+function Row({ icon: Icon, label, children }: { icon: React.ComponentType<{ className?: string }>; label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex gap-3 py-2">
+      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+      <div className="min-w-0"><p className="text-xs text-slate-500">{label}</p><div className="break-words text-sm text-slate-900">{children}</div></div>
+    </div>
+  );
+}
+
+export function InquiryDetail({ id, perms }: { id: string; perms: Perms }) {
+  const detail = useFetch<Detail>(`/api/inquiries/${id}`);
+  const checklist = useFetch<ChecklistData>(perms.docView ? `/api/inquiries/${id}/checklist` : null);
+  const emis = useFetch<{ items: EmiView[] }>(perms.colView ? `/api/emis?inquiryId=${id}` : null);
+  const agents = useFetch<{ items: { uid: string; name: string }[] }>(perms.assign ? "/api/directory" : null);
+  const [modal, setModal] = useState<null | "edit" | "assign" | "status" | "emi">(null);
+  const [pay, setPay] = useState<EmiView | null>(null);
+  const [remark, setRemark] = useState("");
+  const [agentSel, setAgentSel] = useState("");
+  const [statusSel, setStatusSel] = useState("");
+  const [statusRemarks, setStatusRemarks] = useState("");
+
+  const reloadAll = () => { detail.reload(); checklist.reload(); emis.reload(); };
+  const d = detail.data;
+  const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm<CustomerFormValues>({ resolver: zodResolver(editSchema) as never });
+  useEffect(() => {
+    if (d?.customer && modal === "edit") {
+      const c = d.customer;
+      reset({ name: c.name, email: c.email, phone: c.phone, address: c.address, officeAddress: c.officeAddress ?? "", pan: "", residenceType: c.residenceType ?? "", salaryDate: c.salaryDate ? String(c.salaryDate) : "" });
+    }
+  }, [d, modal, reset]);
+
+  if (detail.error) return <Card><CardBody><p role="alert" className="text-sm text-red-600">{detail.error}</p><Button asChild variant="secondary" className="mt-3"><Link href="/inquiries">Back to inquiries</Link></Button></CardBody></Card>;
+  if (!d) return <div className="space-y-4"><Skeleton className="h-10 w-1/2" /><Skeleton className="h-48 w-full" /><Skeleton className="h-64 w-full" /></div>;
+  const { inquiry: inq, customer: c } = d;
+
+  const statusOptions = INQUIRY_STATUSES.filter((s) => perms.appApprove || (s !== "Approved" && s !== "Completed"));
+
+  async function saveCustomer(v: CustomerFormValues) {
+    const payload = toCustomerPayload(v, true);
+    if (!v.residenceType) delete payload.residenceType;
+    const ok = await act(() => api(`/api/inquiries/${id}`, { method: "PATCH", json: { customer: payload } }), "Customer updated");
+    if (ok) { setModal(null); reloadAll(); }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <Link href="/inquiries" className="mb-2 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-900"><ArrowLeft className="h-4 w-4" /> Inquiries</Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{c?.name ?? inq.customerName}</h1>
+            <StatusBadge status={inq.status} />
+            {inq.archived && <StatusBadge status="Archived" />}
+          </div>
+          <p className="mt-1 text-sm text-slate-500">{inq.inquiryNo} · Created {fmtDate(inq.createdDate)} · Last updated {fmtDateTime(inq.updatedAt)}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {perms.edit && <Button variant="secondary" onClick={() => setModal("edit")}><Pencil className="h-4 w-4" /> Edit</Button>}
+          {perms.appEdit && !inq.archived && <Button onClick={() => { setStatusSel(inq.status); setStatusRemarks(""); setModal("status"); }}>Update status</Button>}
+          {perms.archive && (
+            <Button variant="secondary" onClick={async () => {
+              if (!confirm(inq.archived ? "Restore this inquiry?" : "Archive this inquiry? It will be hidden from lists.")) return;
+              const ok = await act(() => api(`/api/inquiries/${id}/archive`, { method: inq.archived ? "DELETE" : "POST" }), inq.archived ? "Inquiry restored" : "Inquiry archived");
+              if (ok) reloadAll();
+            }}>{inq.archived ? <><ArchiveRestore className="h-4 w-4" /> Restore</> : <><Archive className="h-4 w-4" /> Archive</>}</Button>
+          )}
+        </div>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="min-w-0 lg:col-span-2">
+          <CardHeader title="Customer information" />
+          <CardBody className="grid gap-x-6 sm:grid-cols-2">
+            <Row icon={Mail} label="Email">{c?.email}</Row>
+            <Row icon={Phone} label="Contact number">{c?.phone}</Row>
+            <Row icon={IdCard} label="PAN">{c?.pan ?? c?.panMasked}</Row>
+            <Row icon={CalendarDays} label="Salary date">{c?.salaryDate ? `Day ${c.salaryDate} of month` : "—"}</Row>
+            <Row icon={MapPin} label="Residential address">{c?.address}{c?.residenceType && <span className="text-slate-500"> ({c.residenceType})</span>}</Row>
+            <Row icon={Briefcase} label="Office address">{c?.officeAddress || "—"}</Row>
+          </CardBody>
+        </Card>
+        <div className="space-y-4">
+          <Card>
+            <CardHeader title="Agent information" action={perms.assign && !inq.archived ? <Button size="sm" variant="secondary" onClick={() => { setAgentSel(inq.assignedAgentId ?? ""); setModal("assign"); }}><UserCog className="h-3.5 w-3.5" /> {inq.assignedAgentId ? "Reassign" : "Assign"}</Button> : undefined} />
+            <CardBody>
+              <p className="text-sm font-medium text-slate-900">{inq.assignedAgentName ?? "Unassigned"}</p>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Inquiry status" />
+            <CardBody>
+              <StatusBadge status={inq.status} />
+              <p className="mt-2 text-xs text-slate-500">Application status mirrors the inquiry status.</p>
+              {inq.remarks && <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{inq.remarks}</p>}
+            </CardBody>
+          </Card>
+        </div>
+      </div>
+
+      {perms.docView && (
+        <Card>
+          <CardHeader title="Document checklist" description="Documents and information required for this application" />
+          {checklist.data ? (
+            <Checklist inquiryId={id} data={checklist.data} onChanged={reloadAll} perms={{ upload: perms.docUpload, verify: perms.docVerify, download: perms.docDownload, view: perms.docView }} />
+          ) : <div className="space-y-3 p-5"><Skeleton className="h-6 w-full" /><Skeleton className="h-6 w-full" /></div>}
+        </Card>
+      )}
+
+      {perms.colView && (
+        <Card>
+          <CardHeader title="EMI schedule" description="Linked EMI records and payments" action={perms.manageEmi && !inq.archived ? <Button size="sm" onClick={() => setModal("emi")}><Plus className="h-3.5 w-3.5" /> Add EMI</Button> : undefined} />
+          {!emis.data?.items.length ? <p className="px-5 py-8 text-center text-sm text-slate-500">No EMI records for this inquiry.</p> : (
+            <ul className="divide-y divide-slate-100">
+              {emis.data.items.map((e) => (
+                <li key={e.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+                  <div className="min-w-0"><p className="text-sm font-medium text-slate-900">EMI #{e.installmentNo} · {formatMinor(e.amountMinor)}</p><p className="text-xs text-slate-500">Due {fmtDate(e.dueDate)} · Paid {formatMinor(e.paidMinor)}{e.overdueDays ? ` · ${e.overdueDays} days overdue` : ""}</p></div>
+                  <div className="flex items-center gap-2"><StatusBadge status={e.displayStatus} />{perms.recordPayment && e.open && <Button size="sm" variant="success" onClick={() => setPay(e)}>Record payment</Button>}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader title="Activity history" />
+        {perms.edit && (
+          <form className="flex flex-col gap-2 border-b border-slate-100 p-4 sm:flex-row sm:px-5" onSubmit={async (e) => {
+            e.preventDefault();
+            if (!remark.trim()) return;
+            const ok = await act(() => api(`/api/inquiries/${id}/remarks`, { method: "POST", json: { text: remark } }), "Remark added");
+            if (ok) { setRemark(""); detail.reload(); }
+          }}>
+            <Textarea aria-label="Add remark" rows={1} placeholder="Add a remark…" value={remark} onChange={(e) => setRemark(e.target.value)} className="min-h-10 flex-1" />
+            <Button type="submit" variant="secondary" disabled={!remark.trim()}>Add remark</Button>
+          </form>
+        )}
+        <ol className="space-y-0 px-4 py-4 sm:px-5">
+          {d.history.map((h) => (
+            <li key={h.id} className="relative border-l border-slate-200 pb-4 pl-5 last:pb-0">
+              <span className="absolute -left-[5px] top-1.5 h-2.5 w-2.5 rounded-full bg-indigo-500" />
+              <p className="whitespace-pre-wrap break-words text-sm text-slate-800">{h.text}</p>
+              <p className="text-xs text-slate-400">{h.byName} · {fmtDateTime(h.at)}</p>
+            </li>
+          ))}
+        </ol>
+      </Card>
+
+      <Modal open={modal === "edit"} onOpenChange={(o) => !o && setModal(null)} title="Edit customer" wide>
+        <form onSubmit={handleSubmit(saveCustomer)} noValidate className="space-y-4">
+          <CustomerFields register={register} errors={errors} panPlaceholder={c?.hasPan ? `${c.panMasked} (leave blank to keep)` : undefined} />
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><Button type="button" variant="secondary" onClick={() => setModal(null)}>Cancel</Button><Button type="submit" loading={isSubmitting}>Save changes</Button></div>
+        </form>
+      </Modal>
+
+      <Modal open={modal === "assign"} onOpenChange={(o) => !o && setModal(null)} title={inq.assignedAgentId ? "Reassign agent" : "Assign agent"}>
+        <div className="space-y-4">
+          <Field label="Agent"><Select value={agentSel} onChange={(e) => setAgentSel(e.target.value)}><option value="">Unassigned</option>{agents.data?.items.map((a) => <option key={a.uid} value={a.uid}>{a.name}</option>)}</Select></Field>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button>
+            <Button onClick={async () => { const ok = await act(() => api(`/api/inquiries/${id}/assign`, { method: "POST", json: { agentId: agentSel || null } }), "Agent updated"); if (ok) { setModal(null); reloadAll(); } }}>Save</Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={modal === "status"} onOpenChange={(o) => !o && setModal(null)} title="Update application status" description={`${inq.inquiryNo} · currently ${inq.status}`}>
+        <div className="space-y-4">
+          <Field label="New status"><Select value={statusSel} onChange={(e) => setStatusSel(e.target.value)}>{statusOptions.map((s) => <option key={s}>{s}</option>)}</Select></Field>
+          <Field label="Remarks"><Textarea rows={3} value={statusRemarks} onChange={(e) => setStatusRemarks(e.target.value)} /></Field>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button>
+            <Button disabled={statusSel === inq.status} onClick={async () => { const ok = await act(() => api(`/api/inquiries/${id}/status`, { method: "POST", json: { status: statusSel, remarks: statusRemarks } }), "Status updated"); if (ok) { setModal(null); reloadAll(); } }}>Update status</Button>
+          </div>
+        </div>
+      </Modal>
+
+      <AddEmiDialog open={modal === "emi"} inquiryId={id} onClose={() => setModal(null)} onDone={emis.reload} />
+      <RecordPaymentDialog emi={pay} onClose={() => setPay(null)} onDone={emis.reload} />
+    </div>
+  );
+}
