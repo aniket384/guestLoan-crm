@@ -24,6 +24,12 @@ async function passwordSignIn(email: string, password: string): Promise<{ uid: s
     return { uid: decoded.uid };
   }
   if (j.error?.message?.startsWith("TOO_MANY_ATTEMPTS")) return "throttled";
+  // Operator-side misconfiguration (bad/restricted web API key, wrong project, quota) must not hide
+  // behind the generic 401. Log the Google error code (never the email/password) server-side only.
+  const code = j.error?.message ?? `HTTP_${r.status}`;
+  if (!/^(INVALID_PASSWORD|EMAIL_NOT_FOUND|INVALID_LOGIN_CREDENTIALS|USER_DISABLED|INVALID_EMAIL|MISSING_PASSWORD)/.test(code)) {
+    console.error(`[auth/login] identity provider rejected the request: ${code}`);
+  }
   return "bad"; // unknown email, wrong password, disabled user: indistinguishable on purpose
 }
 
