@@ -9,5 +9,9 @@ export const NAV_LABELS: Record<string, string> = {
   "daily-collections": "Daily Collections",
   agents: "Agent Management",
   collections: "Collection Management",
+  loans: "Loans",
+  ptp: "Promises to Pay",
+  calls: "Collection Calls",
+  visits: "Field Visits",
   settings: "Settings",
 };

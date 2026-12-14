@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { ADMIN, BASE, Client, pdfBytes, uniq } from "./helpers";
+import { payAndVerify } from "./pay-helpers";
 
 const admin = new Client();
 const agent = new Client();
@@ -96,7 +97,7 @@ describe("inquiry lifecycle", () => {
     expect(ids((await admin.get(`/api/inquiries?q=${encodeURIComponent(`ravi ${sfx}`)}`)).data.items)).toContain(inquiryId);
     expect(ids((await admin.get(`/api/inquiries?status=In%20Process&agentId=${agentUid}`)).data.items)).toContain(inquiryId);
     expect((await admin.get(`/api/inquiries?status=Completed&agentId=${agentUid}`)).data.items.length).toBe(0);
-    expect(ids((await admin.get(`/api/inquiries?from=${today}&to=${today}`)).data.items)).toContain(inquiryId);
+    expect(ids((await admin.get(`/api/inquiries?from=${today}&to=${today}&q=${encodeURIComponent(`ravi ${sfx}`)}`)).data.items)).toContain(inquiryId);
   });
   it("assign / reassign requires permission", async () => {
     expect((await agent.post(`/api/inquiries/${inquiryId}/assign`, { agentId: agent2Uid })).status).toBe(403);
@@ -215,12 +216,12 @@ describe("collections", () => {
     expect((await agent.post("/api/collections", { ...base(), amount: "9999999", transactionId: "T2" })).status).toBe(400);
   });
   it("records partial then full payment; duplicate txn rejected", async () => {
-    expect((await agent.post("/api/collections", { ...base(), amount: "1000.25", transactionId: `TXN${sfx}1` })).status).toBe(200);
+    expect((await payAndVerify(agent, admin, { ...base(), amount: "1000.25", transactionId: `TXN${sfx}1` })).status).toBe(200);
     expect((await agent.post("/api/collections", { ...base(), amount: "10", transactionId: `TXN${sfx}1` })).status).toBe(409);
     let e = (await admin.get(`/api/emis?inquiryId=${inquiryId}`)).data.items.find((x: { id: string }) => x.id === emiId);
     expect(e.paidMinor).toBe(100025);
     expect(e.outstandingMinor).toBe(400025);
-    expect((await agent.post("/api/collections", { ...base(), amount: "4000.25", transactionId: `TXN${sfx}2` })).status).toBe(200);
+    expect((await payAndVerify(agent, admin, { ...base(), amount: "4000.25", transactionId: `TXN${sfx}2` })).status).toBe(200);
     e = (await admin.get(`/api/emis?inquiryId=${inquiryId}`)).data.items.find((x: { id: string }) => x.id === emiId);
     expect(e.open).toBe(false);
     expect(e.displayStatus).toBe("Paid");

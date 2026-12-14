@@ -38,9 +38,14 @@ test("agent works through the UI: create inquiry, upload documents, cannot verif
   await page.getByLabel("Contact / mobile number *").fill("9123456780");
   await page.getByLabel("Email *").fill(`ui_${sfx}@mail.com`);
   await page.getByLabel("Residential address *").fill("5 Hill Road, Chennai");
-  await page.getByLabel("Residence type").selectOption("Owned");
+  await page.getByLabel("Loan requirement (₹) *").fill("300000");
+  await page.getByLabel("Monthly salary (₹) *").fill("55000");
   await page.getByRole("button", { name: "Create inquiry" }).click();
   await page.waitForURL(/\/inquiries\/(?!new)[^/]+$/);
+  await page.getByRole("button", { name: "Edit KYC details" }).click();
+  await page.getByLabel("Residence type").selectOption("Owned");
+  await page.getByRole("button", { name: "Save KYC details" }).click();
+  await expect(page.getByRole("button", { name: "Save KYC details" })).toHaveCount(0);
   inquiryUrl = page.url();
 
   // Page 2 sections on the inquiry page

@@ -13,7 +13,7 @@ export default async function CollectionsPage({ searchParams }: { searchParams: 
       <PageHeader title="Collection Management" description="EMI schedule, reminders, overdue accounts, defaulters and fee updates" />
       <CollectionManager
         initialTab={sp.tab ?? "emi"} initialStatus={sp.status ?? ""} isAdmin={user.role === "ADMIN"}
-        perms={{ record: can(user, "collections.record_payment"), manage: can(user, "collections.manage_emi"), fees: can(user, "collections.manage_fees") }}
+        perms={{ record: can(user, "collections.record_payment"), manage: can(user, "collections.manage_emi"), fees: can(user, "collections.manage_fees"), payView: can(user, "payments.view"), payVerify: can(user, "payments.verify"), payReverse: can(user, "payments.reverse"), ptp: can(user, "ptp.manage") }}
       />
     </>
   );

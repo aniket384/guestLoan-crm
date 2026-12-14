@@ -7,10 +7,12 @@ import { Search } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { StatusBadge } from "@/components/ui/badge";
+import { InquiryStatusBadge } from "@/components/crm/inquiry-status-badge";
+import { CaseBadge } from "@/components/crm/sections/case-badge";
 import { DataTable } from "@/components/crm/data-table";
 import { useDebounced, useFetch } from "@/components/crm/use-fetch";
-import { INQUIRY_STATUSES } from "@/lib/constants";
+import { CASE_STATUSES, INQUIRY_STATUSES } from "@/lib/constants";
+import { formatMinor } from "@/lib/money";
 import { fmtDate } from "@/lib/dates";
 import { api } from "@/lib/api-client";
 import type { InquiryDoc } from "@/lib/types";
@@ -22,6 +24,7 @@ export function InquiryList({ initialQ, initialStatus, isAdmin, canArchive }: { 
   const [q, setQ] = useState(initialQ);
   const [status, setStatus] = useState(initialStatus);
   const [agentId, setAgentId] = useState("");
+  const [caseStatus, setCaseStatus] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [archived, setArchived] = useState(false);
@@ -32,13 +35,15 @@ export function InquiryList({ initialQ, initialStatus, isAdmin, canArchive }: { 
   const url = useMemo(() => {
     const p = new URLSearchParams();
     if (dq) p.set("q", dq);
-    if (status) p.set("status", status);
+    if (status === "Rejected") p.set("rejected", "true"); // "Rejected" is a visible status backed by the rejected flag
+    else if (status) p.set("status", status);
     if (agentId) p.set("agentId", agentId);
+    if (caseStatus) p.set("caseStatus", caseStatus);
     if (from) p.set("from", from);
     if (to) p.set("to", to);
     if (archived) p.set("archived", "true");
     return `/api/inquiries?${p}`;
-  }, [dq, status, agentId, from, to, archived]);
+  }, [dq, status, agentId, caseStatus, from, to, archived]);
   const { data, loading, error } = useFetch<Page>(url);
   const agents = useFetch<{ items: { uid: string; name: string }[] }>(isAdmin ? "/api/directory" : null);
   const [cursorState, setCursorState] = useState<{ url: string; cursor: string | null }>({ url: "", cursor: null });
@@ -59,7 +64,9 @@ export function InquiryList({ initialQ, initialStatus, isAdmin, canArchive }: { 
   const columns = useMemo<ColumnDef<InquiryDoc, unknown>[]>(() => [
     { header: "Inquiry", cell: ({ row }) => <Link href={`/inquiries/${row.original.id}`} className="font-medium text-indigo-700 hover:underline">{row.original.inquiryNo}</Link> },
     { header: "Customer", cell: ({ row }) => <div><div className="font-medium text-slate-900">{row.original.customerName}</div><div className="text-xs text-slate-500">{row.original.customerPhone}</div></div> },
-    { header: "Status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+    { header: "Status", cell: ({ row }) => <InquiryStatusBadge status={row.original.status} rejected={row.original.rejected} reason={row.original.rejection?.reason} showReason /> },
+    { header: "Case", cell: ({ row }) => <CaseBadge status={row.original.caseStatus} /> },
+    { header: "Loan req. / salary", cell: ({ row }) => <div className="text-xs text-slate-700"><div>{row.original.loanRequirementMinor ? formatMinor(row.original.loanRequirementMinor) : "—"}</div><div className="text-slate-500">{row.original.monthlySalaryMinor ? `${formatMinor(row.original.monthlySalaryMinor)}/mo` : "—"}</div></div> },
     { header: "Agent", cell: ({ row }) => row.original.assignedAgentName ?? <span className="text-slate-400">Unassigned</span> },
     { header: "Created", cell: ({ row }) => fmtDate(row.original.createdDate) },
     { header: "Updated", cell: ({ row }) => fmtDate(row.original.updatedAt.slice(0, 10)) },
@@ -70,7 +77,7 @@ export function InquiryList({ initialQ, initialStatus, isAdmin, canArchive }: { 
 
   return (
     <Card>
-      <div className="grid gap-3 border-b border-slate-100 p-3 sm:grid-cols-2 sm:p-4 lg:grid-cols-6">
+      <div className="grid gap-3 border-b border-slate-100 p-3 sm:grid-cols-2 sm:p-4 lg:grid-cols-4 xl:grid-cols-8">
         <div className="relative sm:col-span-2 lg:col-span-2">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <Input aria-label="Search" placeholder="Name, phone, email or inquiry ID" className="pl-9" value={q} onChange={(e) => { setQ(e.target.value); reset(); }} />
@@ -78,6 +85,11 @@ export function InquiryList({ initialQ, initialStatus, isAdmin, canArchive }: { 
         <Select aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value); reset(); }}>
           <option value="">All statuses</option>
           {INQUIRY_STATUSES.map((s) => <option key={s}>{s}</option>)}
+          <option value="Rejected">Rejected</option>
+        </Select>
+        <Select aria-label="Case status" value={caseStatus} onChange={(e) => { setCaseStatus(e.target.value); reset(); }}>
+          <option value="">All case statuses</option>
+          {CASE_STATUSES.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
         </Select>
         {isAdmin && (
           <Select aria-label="Agent" value={agentId} onChange={(e) => { setAgentId(e.target.value); reset(); }}>
@@ -88,7 +100,7 @@ export function InquiryList({ initialQ, initialStatus, isAdmin, canArchive }: { 
         <Input aria-label="From date" type="date" value={from} onChange={(e) => { setFrom(e.target.value); reset(); }} />
         <Input aria-label="To date" type="date" value={to} onChange={(e) => { setTo(e.target.value); reset(); }} />
         {isAdmin && (
-          <label className="flex items-center gap-2 text-sm text-slate-600 sm:col-span-2 lg:col-span-6">
+          <label className="flex items-center gap-2 text-sm text-slate-600 sm:col-span-2 lg:col-span-4 xl:col-span-8">
             <input type="checkbox" checked={archived} onChange={(e) => { setArchived(e.target.checked); reset(); }} className="h-4 w-4 rounded border-slate-300 accent-indigo-700" /> Show archived inquiries
           </label>
         )}
@@ -99,7 +111,8 @@ export function InquiryList({ initialQ, initialStatus, isAdmin, canArchive }: { 
         onRowClick={(r) => router.push(`/inquiries/${r.id}`)}
         card={(r) => (
           <Link href={`/inquiries/${r.id}`} className="block">
-            <div className="flex items-start justify-between gap-2"><span className="min-w-0 truncate font-medium text-slate-900">{r.customerName}</span><StatusBadge status={r.status} /></div>
+            <div className="flex items-start justify-between gap-2"><span className="min-w-0 truncate font-medium text-slate-900">{r.customerName}</span><span className="flex shrink-0 gap-1"><InquiryStatusBadge status={r.status} rejected={r.rejected} reason={r.rejection?.reason} showReason /></span></div>
+            <div className="mt-1 flex items-center gap-2 text-xs text-slate-500"><CaseBadge status={r.caseStatus} />{r.loanRequirementMinor ? <span>Loan {formatMinor(r.loanRequirementMinor)}</span> : null}</div>
             <div className="mt-1 text-xs text-slate-500">{r.inquiryNo} · {r.customerPhone}</div>
             <div className="mt-1 text-xs text-slate-500">{r.assignedAgentName ?? "Unassigned"} · {fmtDate(r.createdDate)}</div>
           </Link>

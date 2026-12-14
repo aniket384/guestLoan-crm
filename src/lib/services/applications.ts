@@ -5,17 +5,20 @@ import { INQUIRY_STATUSES, type InquiryStatus } from "@/lib/constants";
 import { can } from "@/lib/auth/permissions";
 import { forbidden } from "@/lib/auth/guard";
 import type { SessionUser } from "@/lib/auth/session";
-import { getInquiryRaw } from "./inquiries";
+import { assertNotRejected, getInquiryRaw } from "./inquiries";
 
 export type ApplicationRow = {
   id: string; inquiryId: string; inquiryNo: string; customerName: string; status: InquiryStatus; assignedAgentId: string | null;
   assignedAgentName: string | null; remarks: string; updatedBy: string; updatedByName: string; updatedAt: string; createdDate: string;
+  /** Mirrored from the inquiry when it is rejected / reopened (see rejections.ts). */
+  rejected?: boolean; rejectionReason?: string | null;
 };
 
 export async function changeStatus(actor: SessionUser, inquiryId: string, to: InquiryStatus, remarks: string) {
   if (!can(actor, "application.edit")) throw forbidden("Missing permission: application.edit");
   if ((to === "Approved" || to === "Completed") && !can(actor, "application.approve")) throw forbidden("Missing permission: application.approve");
   const inq = await getInquiryRaw(actor, inquiryId);
+  assertNotRejected(inq); // rejected records can never move to Approved/Completed (or anywhere) without an admin reopen
   const from = inq.status;
   if (from === to) return { ok: true, unchanged: true };
   if (from === "Completed" && actor.role !== "ADMIN") throw forbidden("Only Admin can reopen a completed application");
@@ -47,10 +50,12 @@ export async function listApplications(actor: SessionUser, f: { q?: string; stat
   let q: FirebaseFirestore.Query = db().collection(COL.applications);
   const scoped = actor.role === "ADMIN" ? f.agentId : actor.uid;
   if (scoped) q = q.where("assignedAgentId", "==", scoped);
-  if (f.status) q = q.where("status", "==", f.status);
-  else if (f.statuses) q = q.where("status", "in", f.statuses);
+  const onlyRejected = f.status === "Rejected"; // visible status backed by the rejected flag, filtered in memory
+  if (f.status && !onlyRejected) q = q.where("status", "==", f.status);
+  else if (!onlyRejected && f.statuses) q = q.where("status", "in", f.statuses);
   const { docs, incomplete } = await scanAll(q);
   let items = docs.map((d) => plain<ApplicationRow>(d.data(), d.id));
+  if (onlyRejected) items = items.filter((i) => i.rejected);
   const term = f.q?.trim().toLowerCase();
   if (term) items = items.filter((i) => `${i.customerName} ${i.inquiryNo}`.toLowerCase().includes(term));
   items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));

@@ -32,6 +32,13 @@ export const PERMISSION_CATALOG = {
     label: "Collections",
     actions: { view: "View", manage_emi: "Manage EMI", record_payment: "Record payment", view_full_pan: "View full PAN", export: "Export CSV", manage_fees: "Manage fee updates" },
   },
+  payments: { label: "Payment verification", actions: { view: "View pending", verify: "Verify / reject", reverse: "Reverse verified payment" } },
+  ptp: { label: "Promise to Pay", actions: { view: "View", manage: "Record / follow up" } },
+  calls: { label: "Collection Calls", actions: { view: "View", manage: "Log calls" } },
+  visits: { label: "Field Visits", actions: { view: "View", assign: "Assign visits", record: "Record visit" } },
+  cases: { label: "Case Management", actions: { view: "View", update_status: "Update case status", approve: "Approve part-close / close" } },
+  bank: { label: "Bank accounts & cheques", actions: { view: "View (masked)", manage: "Add / edit", view_full: "View full account number" } },
+  loans: { label: "Loans", actions: { view: "View", manage: "Create loan", extend_request: "Request extension", extend_approve: "Approve / implement extension" } },
 } as const;
 export type ModuleKey = keyof typeof PERMISSION_CATALOG;
 
@@ -44,6 +51,7 @@ export const DEFAULT_AGENT_PERMISSIONS = [
   "documents.view", "documents.upload", "documents.download",
   "application.view",
   "collections.view",
+  "payments.view", "ptp.view", "ptp.manage", "calls.view", "calls.manage", "visits.view", "visits.record", "cases.view", "loans.view", "bank.view", "bank.manage",
 ];
 
 export type ChecklistItemDef = {
@@ -75,6 +83,44 @@ export const CHECKLIST: ChecklistItemDef[] = [
   { key: "home_address", label: "Home address", kind: "info", group: "Details", required: true },
   { key: "office_address", label: "Office address", kind: "info", group: "Details", required: true },
   { key: "salary_date", label: "Salary date", kind: "info", group: "Details", required: true },
+];
+
+/** Case lifecycle (separate from the EMI/collection status below). */
+export const CASE_STATUSES = ["FRESH", "ACTIVE", "RELOAN", "PART_CLOSED", "CLOSED"] as const;
+export type CaseStatus = (typeof CASE_STATUSES)[number];
+/** Allowed case transitions. CLOSED is terminal. */
+export const CASE_TRANSITIONS: Record<CaseStatus, CaseStatus[]> = {
+  FRESH: ["ACTIVE", "CLOSED"],
+  ACTIVE: ["RELOAN", "PART_CLOSED", "CLOSED"],
+  RELOAN: ["ACTIVE", "PART_CLOSED", "CLOSED"],
+  PART_CLOSED: ["ACTIVE", "CLOSED"],
+  CLOSED: [],
+};
+
+/** Collection / EMI status (derived from EMI + verified payments + PTP). Never set by hand. */
+export const COLLECTION_STATUSES = ["PAID", "OVERDUE", "NEW_PTP", "PART_PAID"] as const;
+export type CollectionStatus = (typeof COLLECTION_STATUSES)[number];
+
+export const PAYMENT_STATUSES = ["PENDING_VERIFICATION", "VERIFIED", "REJECTED", "REVERSED"] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
+export const PTP_STATUSES = ["PENDING", "KEPT", "MISSED", "CANCELLED"] as const;
+export type PtpStatus = (typeof PTP_STATUSES)[number];
+
+export const VISIT_STATUSES = ["ASSIGNED", "VISITED", "NOT_AVAILABLE", "CANCELLED"] as const;
+export type VisitStatus = (typeof VISIT_STATUSES)[number];
+export const VISIT_TYPES = ["Home", "Office"] as const;
+
+export const EXTENSION_STATUSES = ["DRAFT", "SUBMITTED", "UNDER_REVIEW", "APPROVED", "REJECTED", "CANCELLED", "IMPLEMENTED"] as const;
+export type ExtensionStatus = (typeof EXTENSION_STATUSES)[number];
+
+/** Configurable lists (editable in Settings). */
+export const CALL_STATUS_DEFAULTS = ["Connected", "Not answered", "Busy", "Switched off", "Wrong number", "Callback requested"];
+export const CALL_FEEDBACK_DEFAULTS = [
+  "Customer promised payment", "Customer requested additional time", "Customer did not answer", "Customer requested a callback", "Customer disputed the outstanding amount",
+];
+export const REJECTION_REASON_DEFAULTS = [
+  "Insufficient income", "Incomplete documents", "Failed verification", "Poor credit history", "Customer withdrew", "Duplicate inquiry", "Other",
 ];
 
 export const EMI_PLATFORM_DEFAULTS = ["UPI", "Bank Transfer", "Cash", "Other"];

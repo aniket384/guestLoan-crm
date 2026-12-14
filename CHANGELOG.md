@@ -1,0 +1,15 @@
+# Changelog
+
+## Unreleased — Collections, field operations, cases and loan extension
+### Added
+- Payment verification (PENDING_VERIFICATION, VERIFIED, REJECTED, REVERSED), payment proof upload, derived collection statuses (PAID, OVERDUE, NEW_PTP, PART_PAID), Promise to Pay with missed-promise detection.
+- Loans (flat-rate schedule), loan information page with full schedule, summary and payment history.
+- Loan extension request, approval and implementation workflow with preserved history.
+- Field visit management with private photos and consent-based GPS; collection call log with follow-ups.
+- Case status management (FRESH, ACTIVE, RELOAN, PART_CLOSED, CLOSED) with history; inquiry and application rejection with configurable reasons and history.
+- Inquiry fields: loan requirement and monthly salary. Settings: call statuses, call feedback, rejection reasons.
+### Changed
+- Inquiry form no longer collects PAN, office address or residence type; they move to a KYC details card and stay on the customer record.
+- Payments no longer change the EMI balance until verified.
+### Notes
+- Existing data needs no migration. Documents without a verification status count as verified; inquiries without a case status read as FRESH.

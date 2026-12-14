@@ -38,6 +38,7 @@ export default async function DashboardPage() {
           <StatCard label="Daily collections" value={formatMinor(d.collectionsToday)} sub={`${d.collectionsTodayCount} collection(s) today`} icon={Wallet} tone="green" href="/daily-collections" />
           <StatCard label="Pending collections" value={d.pendingCollections} icon={Hourglass} tone="orange" href="/collections?status=open" />
           <StatCard label="Overdue collections" value={d.overdueCollections} icon={AlertTriangle} tone="red" href="/collections?status=overdue" />
+          {d.pendingVerification > 0 && <StatCard label="Awaiting verification" value={d.pendingVerification} sub="Payments not yet counted" icon={Clock} tone="orange" href="/collections?tab=payments" />}
         </section>
       )}
 

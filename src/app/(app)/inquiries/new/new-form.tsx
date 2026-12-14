@@ -7,21 +7,19 @@ import { z } from "zod";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/label";
-import { Select, Textarea } from "@/components/ui/input";
+import { Input, Select, Textarea } from "@/components/ui/input";
 import { CustomerFields, toCustomerPayload, type CustomerFormValues } from "@/components/crm/customer-fields";
 import { useFetch } from "@/components/crm/use-fetch";
 import { api, act } from "@/lib/api-client";
-import { PAN_REGEX } from "@/lib/pan";
 
 const schema = z.object({
   name: z.string().trim().min(2, "Enter the customer name"),
   email: z.string().trim().email("Enter a valid email"),
   phone: z.string().trim().regex(/^[0-9+\-\s]{10,15}$/, "Enter a valid mobile number"),
   address: z.string().trim().min(5, "Enter the residential address"),
-  officeAddress: z.string().optional(),
-  pan: z.string().trim().toUpperCase().refine((v) => !v || PAN_REGEX.test(v), "Invalid PAN format").optional(),
-  residenceType: z.enum(["Owned", "Rented", ""]).optional(),
   salaryDate: z.string().optional().refine((v) => !v || (Number(v) >= 1 && Number(v) <= 31), "Enter 1–31"),
+  loanRequirement: z.string().trim().refine((v) => /^\d+(\.\d{1,2})?$/.test(v.replace(/,/g, "")) && Number(v.replace(/,/g, "")) > 0, "Enter the requested loan amount"),
+  monthlySalary: z.string().trim().refine((v) => /^\d+(\.\d{1,2})?$/.test(v.replace(/,/g, "")) && Number(v.replace(/,/g, "")) > 0, "Enter the monthly salary"),
   assignedAgentId: z.string().optional(),
   remarks: z.string().max(2000).optional(),
 });
@@ -37,7 +35,7 @@ export function NewInquiryForm({ canAssign }: { canAssign: boolean }) {
     const ok = await act(async () => {
       const r = await api<{ id: string }>("/api/inquiries", {
         method: "POST",
-        json: { customer: toCustomerPayload(v as CustomerFormValues), assignedAgentId: v.assignedAgentId || undefined, remarks: v.remarks ?? "" },
+        json: { customer: toCustomerPayload(v as CustomerFormValues), loanRequirement: v.loanRequirement.replace(/,/g, ""), monthlySalary: v.monthlySalary.replace(/,/g, ""), assignedAgentId: v.assignedAgentId || undefined, remarks: v.remarks ?? "" },
       });
       id = r.id;
     }, "Inquiry created");
@@ -50,6 +48,8 @@ export function NewInquiryForm({ canAssign }: { canAssign: boolean }) {
       <Card>
         <CardHeader title="Inquiry details" />
         <CardBody className="grid gap-4 sm:grid-cols-2">
+          <Field label="Loan requirement (₹) *" error={errors.loanRequirement?.message} hint="Requested loan amount"><Input inputMode="decimal" aria-invalid={!!errors.loanRequirement} {...register("loanRequirement")} /></Field>
+          <Field label="Monthly salary (₹) *" error={errors.monthlySalary?.message}><Input inputMode="decimal" aria-invalid={!!errors.monthlySalary} {...register("monthlySalary")} /></Field>
           {canAssign && (
             <Field label="Assigned agent" hint="Leave blank to assign to yourself">
               <Select {...register("assignedAgentId")}><option value="">— Me / unassigned —</option>{agents.data?.items.map((a) => <option key={a.uid} value={a.uid}>{a.name}</option>)}</Select>

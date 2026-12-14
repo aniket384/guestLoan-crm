@@ -2,6 +2,7 @@
  * Notebook traceability tests. Each describe block maps to one handwritten page/section.
  * IDs (P1-x, P2-x, P4-x) are referenced in TEST_REPORT.md.
  */
+import { payAndVerify } from "./pay-helpers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ADMIN, Client, pdfBytes, uniq } from "./helpers";
 
@@ -201,7 +202,7 @@ describe("Page 1 — Collection (items 1-9)", () => {
     expect(ids((await admin.get(`/api/emis?from=${day(-10)}&to=${day(-5)}`)).data.items)).not.toContain(emiOverdue);
   });
   it("P1-5/6/7 collection completed with date, amount, transaction ID, platform (manual text), mode, staff, remarks", async () => {
-    const r = await agent.post("/api/collections", { emiId: emiToday, amount: "2000", collectedDate: today, transactionId: `T${sfx}`, platform: "Paytm Business", paymentMode: "UPI", remarks: "paid at counter" });
+    const r = await payAndVerify(agent, admin, { emiId: emiToday, amount: "2000", collectedDate: today, transactionId: `T${sfx}`, platform: "Paytm Business", paymentMode: "UPI", remarks: "paid at counter" });
     expect(r.status).toBe(200);
     const e = (await admin.get(`/api/emis?inquiryId=${inquiryId}`)).data.items.find((x: { id: string }) => x.id === emiToday);
     expect(e.open).toBe(false);
@@ -210,9 +211,9 @@ describe("Page 1 — Collection (items 1-9)", () => {
     expect(h).toMatchObject({ amountMinor: 200000, collectedDate: today, transactionId: `T${sfx}`, platform: "Paytm Business", paymentMode: "UPI", enteredByName: `NB Agent ${sfx}`, remarks: "paid at counter" });
   });
   it("P1-7 cash needs no transaction ID; bank transfer does; other platforms accepted", async () => {
-    expect((await agent.post("/api/collections", { emiId: emiUpcoming, amount: "100", collectedDate: today, platform: "Counter", paymentMode: "Cash" })).status).toBe(200);
+    expect((await payAndVerify(agent, admin, { emiId: emiUpcoming, amount: "100", collectedDate: today, platform: "Counter", paymentMode: "Cash" })).status).toBe(200);
     expect((await agent.post("/api/collections", { emiId: emiUpcoming, amount: "100", collectedDate: today, platform: "HDFC", paymentMode: "Bank Transfer" })).status).toBe(400);
-    expect((await agent.post("/api/collections", { emiId: emiUpcoming, amount: "100", collectedDate: today, transactionId: `B${sfx}`, platform: "HDFC NetBanking", paymentMode: "Bank Transfer" })).status).toBe(200);
+    expect((await payAndVerify(agent, admin, { emiId: emiUpcoming, amount: "100", collectedDate: today, transactionId: `B${sfx}`, platform: "HDFC NetBanking", paymentMode: "Bank Transfer" })).status).toBe(200);
   });
   it("P1-8 fee update dates: configure, notify upcoming, record updated date", async () => {
     const t = `Fee revision ${sfx}`;
@@ -232,7 +233,7 @@ describe("Page 1 — Collection (items 1-9)", () => {
     expect((await admin.get("/api/defaulters?pan=AAAAA0000A")).data.items.length).toBe(0);
     // partial payment -> Partially Collected
     await admin.patch(`/api/agents/${agentUid}`, { permissions: ["collections.view", "collections.record_payment"] });
-    await agent.post("/api/collections", { emiId: emiOverdue, amount: "10.10", collectedDate: today, platform: "Counter", paymentMode: "Cash" });
+    await payAndVerify(agent, admin, { emiId: emiOverdue, amount: "10.10", collectedDate: today, platform: "Counter", paymentMode: "Cash" });
     const p = (await admin.get(`/api/defaulters?pan=${customer.pan}`)).data.items[0];
     expect(p.collectionStatus).toBe("Partially Collected");
     expect(p.outstandingMinor).toBe(99000);

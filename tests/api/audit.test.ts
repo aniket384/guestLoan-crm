@@ -179,10 +179,14 @@ describe("payment integrity", () => {
   it("concurrent payments cannot exceed the outstanding amount", async () => {
     const rs = await Promise.all(Array.from({ length: 4 }, (_, i) => pay("400", `OVR${sfx}${i}`)));
     const ok = rs.filter((r) => r.status === 200).length;
+    // Nothing is applied until verified: the pending-sum guard alone keeps submissions within the balance.
+    const pending = (await admin.get(`/api/emis/${emiId}`)).data.items.filter((p: { verificationStatus: string }) => p.verificationStatus === "PENDING_VERIFICATION");
+    expect(pending.reduce((s: number, p: { amountMinor: number }) => s + p.amountMinor, 0)).toBeLessThanOrEqual(100000);
+    expect(ok).toBeLessThanOrEqual(3);
+    for (const p of pending) expect((await admin.post(`/api/payments/${p.id}/verify`)).status).toBe(200);
     const e = (await admin.get(`/api/emis?inquiryId=${inquiryId}`)).data.items.find((x: { id: string }) => x.id === emiId);
     expect(e.paidMinor).toBeLessThanOrEqual(e.amountMinor);
-    expect(ok).toBeLessThanOrEqual(3);
-    const ledger = (await admin.get(`/api/emis/${emiId}`)).data.items;
+    const ledger = (await admin.get(`/api/emis/${emiId}`)).data.items.filter((p: { verificationStatus: string }) => p.verificationStatus === "VERIFIED");
     expect(ledger.reduce((s: number, p: { amountMinor: number }) => s + p.amountMinor, 0)).toBe(e.paidMinor);
   });
   it("payment records have no edit/delete endpoints", async () => {

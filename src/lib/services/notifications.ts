@@ -5,10 +5,11 @@ import { formatMinor } from "@/lib/money";
 import { getSettings } from "./settings";
 import type { SessionUser } from "@/lib/auth/session";
 import type { EmiDoc } from "@/lib/types";
+import { sweepMissedPtps } from "./ptp";
 
 export type NotificationRow = { id: string; kind: string; title: string; body: string; link: string; date: string; read: boolean; createdAt: string };
 
-async function createOnce(id: string, data: Record<string, unknown>) {
+export async function createOnce(id: string, data: Record<string, unknown>) {
   try {
     await db().collection(COL.notifications).doc(id).create(data);
     return true;
@@ -51,7 +52,8 @@ export async function generateNotifications(force = false) {
       if (await createOnce(`fee_${d.id}_${uid}`, { ...base, kind: "fee_update", title: `Fee update: ${f.title}`, body: `Scheduled for ${fmtDate(f.dueDate)}`, link: "/collections?tab=fees", date: f.dueDate, forUserId: uid })) created++;
     }
   }
-  return { created, skipped: false };
+  const ptp = await sweepMissedPtps(createOnce);
+  return { created, skipped: false, missedPtps: ptp.marked };
 }
 
 export async function listNotifications(actor: SessionUser, limit = 30) {

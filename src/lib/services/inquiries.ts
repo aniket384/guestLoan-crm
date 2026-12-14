@@ -25,6 +25,11 @@ export async function addHistory(inquiryId: string, actor: { uid: string; name: 
   else await ref.set(data);
 }
 
+/** Rejected records can only move again after an explicit, audited admin reopen. */
+export function assertNotRejected(inq: Pick<InquiryDoc, "rejected" | "inquiryNo">) {
+  if (inq.rejected) throw new ApiError(409, `${inq.inquiryNo} is rejected. An admin must reopen it before it can change.`);
+}
+
 export function assertAccess(actor: SessionUser, inq: Pick<InquiryDoc, "assignedAgentId">) {
   if (actor.role === "ADMIN") return;
   if (inq.assignedAgentId !== actor.uid) throw notFound("Inquiry not found");
@@ -85,6 +90,8 @@ export async function createInquiry(actor: SessionUser, input: z.infer<typeof in
       inquiryNo, customerId: custRef.id, customerName: c.name, customerPhone: c.phone, customerEmail: c.email,
       assignedAgentId: agent.id, assignedAgentName: agent.name,
       status: "In Process" as InquiryStatus, remarks: input.remarks ?? "", archived: false,
+      loanRequirementMinor: input.loanRequirement ?? null, monthlySalaryMinor: input.monthlySalary ?? null,
+      caseStatus: "FRESH", rejected: false, rejection: null,
       createdDate: todayStr(settings.timezone), createdBy: actor.uid, createdAt: now, updatedAt: now, updatedBy: actor.uid,
       searchKeys: customer.searchKeys,
     };
@@ -102,7 +109,10 @@ export async function createInquiry(actor: SessionUser, input: z.infer<typeof in
   return result;
 }
 
-export type InquiryFilters = { q?: string; status?: string; agentId?: string; from?: string; to?: string; archived?: boolean; cursor?: string | null; limit?: number };
+export type InquiryFilters = {
+  q?: string; status?: string; agentId?: string; from?: string; to?: string; archived?: boolean; cursor?: string | null; limit?: number;
+  caseStatus?: string; rejected?: boolean;
+};
 
 export async function listInquiries(actor: SessionUser, f: InquiryFilters) {
   const limit = Math.min(f.limit ?? 20, 100);
@@ -111,15 +121,19 @@ export async function listInquiries(actor: SessionUser, f: InquiryFilters) {
   if (scoped) q = q.where("assignedAgentId", "==", scoped);
   if (f.status) q = q.where("status", "==", f.status);
   const term = f.q?.trim().toLowerCase().split(/\s+/)[0];
-  if (term) {
-    q = q.where("searchKeys", "array-contains", term.slice(0, 24));
+  // Case status (legacy records have none = FRESH) and rejected (missing = false) are filtered in memory,
+  // so they use the same offset-paged scan as search; no new composite indexes are needed.
+  if (term || f.caseStatus || f.rejected !== undefined) {
+    if (term) q = q.where("searchKeys", "array-contains", term.slice(0, 24));
     const { docs, incomplete } = await scanAll(q);
     let items = docs.map((d) => plain<InquiryDoc & { searchKeys?: string[] }>(d.data(), d.id));
     items = items.filter((i) => (!f.from || i.createdDate >= f.from) && (!f.to || i.createdDate <= f.to));
-    const rest = f.q!.trim().toLowerCase().split(/\s+/).slice(1);
+    if (f.caseStatus) items = items.filter((i) => (i.caseStatus ?? "FRESH") === f.caseStatus);
+    if (f.rejected !== undefined) items = items.filter((i) => !!i.rejected === f.rejected);
+    const rest = (f.q ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean).slice(1);
     items = items.filter((i) => rest.every((w) => (i.searchKeys ?? []).includes(w.slice(0, 24))));
     items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    // Search results are paged by offset ("o:<n>" cursor) so no match is ever hidden behind the first page.
+    // Results are paged by offset ("o:<n>" cursor) so no match is ever hidden behind the first page.
     const off = f.cursor?.startsWith("o:") ? Math.max(0, parseInt(f.cursor.slice(2), 10) || 0) : 0;
     const page = items.slice(off, off + limit).map(stripKeys);
     return { items: page, nextCursor: off + limit < items.length ? `o:${off + limit}` : null, incomplete };
@@ -159,7 +173,7 @@ export async function getInquiryDetail(actor: SessionUser, id: string) {
 export async function updateInquiry(
   actor: SessionUser,
   id: string,
-  patch: { customer?: Partial<CustomerInput>; remarks?: string },
+  patch: { customer?: Partial<CustomerInput>; remarks?: string; loanRequirement?: number; monthlySalary?: number },
 ) {
   const inq = await getInquiryRaw(actor, id);
   const now = nowIso();
@@ -202,6 +216,8 @@ export async function updateInquiry(
       for (const dref of staleDocs) tx.set(dref, { status: "Uploaded", verifiedBy: null, verifiedByName: null, verifiedAt: null, rejectionReason: null, updatedAt: now }, { merge: true });
     }
     if (patch.remarks !== undefined && patch.remarks !== inq.remarks) { iupd.remarks = patch.remarks; changed.push("remarks"); }
+    if (patch.loanRequirement !== undefined && patch.loanRequirement !== inq.loanRequirementMinor) { iupd.loanRequirementMinor = patch.loanRequirement; changed.push("loanRequirement"); }
+    if (patch.monthlySalary !== undefined && patch.monthlySalary !== inq.monthlySalaryMinor) { iupd.monthlySalaryMinor = patch.monthlySalary; changed.push("monthlySalary"); }
     tx.update(db().collection(COL.inquiries).doc(id), iupd);
     if (iupd.customerName) {
       tx.update(db().collection(COL.applications).doc(id), { customerName: iupd.customerName, updatedAt: now });
@@ -221,6 +237,7 @@ export async function updateInquiry(
 
 export async function assignAgent(actor: SessionUser, id: string, agentId: string | null) {
   const inq = await getInquiryRaw(actor, id);
+  assertNotRejected(inq);
   const agent = await resolveAgent(agentId);
   const now = nowIso();
   const b = db().batch();

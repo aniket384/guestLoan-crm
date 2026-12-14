@@ -24,7 +24,8 @@
     "real:cleanup": "tsx --conditions=react-server --env-file=.env.local scripts/test-data.ts cleanup /tmp/loancrm-snapshot.json",
     "audit:retention": "tsx --conditions=react-server --env-file=.env.local scripts/audit-retention.ts",
     "audit:retention:emulator": "bash -c 'set -a; . ./.env.emulator; set +a; tsx --conditions=react-server scripts/audit-retention.ts \"$@\"' --",
-    "start:standalone": "bash scripts/start-standalone.sh"
+    "start:standalone": "bash scripts/start-standalone.sh",
+    "demo:data": "tsx --env-file=.env.local scripts/demo-data.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.13",

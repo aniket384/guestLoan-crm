@@ -4,7 +4,7 @@ import { createEmis, listEmis } from "@/lib/services/collections";
 import { emiCreateSchema } from "@/lib/validators";
 
 const q = z.object({
-  status: z.enum(["upcoming", "due_today", "overdue", "paid", "open"]).optional(), agentId: z.string().optional(), inquiryId: z.string().optional(),
+  status: z.enum(["upcoming", "due_today", "overdue", "paid", "open", "part_paid", "new_ptp"]).optional(), agentId: z.string().optional(), inquiryId: z.string().optional(),
   from: z.string().optional(), to: z.string().optional(), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 export const GET = handle(async (req: Request) => {

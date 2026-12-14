@@ -5,7 +5,7 @@
 import fs from "fs";
 import { adminAuth, bucket, db } from "../src/lib/firebase/admin";
 
-const COLS = ["inquiries", "customers", "documents", "applications", "emiRecords", "collections", "paymentRecords", "notifications", "feeUpdates", "auditLogs", "users", "sessions", "rateLimits"];
+const COLS = ["inquiries", "customers", "documents", "applications", "emiRecords", "collections", "paymentRecords", "notifications", "feeUpdates", "auditLogs", "users", "sessions", "rateLimits", "loans", "promisesToPay", "fieldVisits", "collectionCalls", "caseStatusHistory", "rejectionHistory", "loanExtensionRequests", "loanExtensionHistory"];
 
 async function main() {
   const [mode, file] = process.argv.slice(2);

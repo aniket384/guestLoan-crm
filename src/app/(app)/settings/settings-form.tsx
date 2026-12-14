@@ -18,14 +18,14 @@ export function SettingsForm() {
 
 function SettingsEditor({ initial }: { initial: Settings }) {
   const [s, setS] = useState<Settings>(initial);
-  const [text, setText] = useState({ platforms: initial.paymentPlatforms.join("\n"), modes: initial.paymentModes.join("\n") });
+  const [text, setText] = useState({ platforms: initial.paymentPlatforms.join("\n"), modes: initial.paymentModes.join("\n"), callStatuses: initial.callStatuses.join("\n"), callFeedback: initial.callFeedback.join("\n"), rejectionReasons: initial.rejectionReasons.join("\n") });
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setS({ ...s, [k]: v });
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const payload = { ...s, paymentPlatforms: lines(text.platforms), paymentModes: lines(text.modes) };
+    const payload = { ...s, paymentPlatforms: lines(text.platforms), paymentModes: lines(text.modes), callStatuses: lines(text.callStatuses), callFeedback: lines(text.callFeedback), rejectionReasons: lines(text.rejectionReasons) };
     const ok = await act(() => api("/api/settings", { method: "PUT", json: payload }), "Settings saved");
     setBusy(false);
     if (ok) window.location.reload();
@@ -41,6 +41,11 @@ function SettingsEditor({ initial }: { initial: Settings }) {
         <Field label="Payment modes (one per line)"><Textarea rows={4} value={text.modes} onChange={(e) => setText({ ...text, modes: e.target.value })} /></Field>
         <Field label="EMI reminder window (days before due)"><Input type="number" min={0} max={30} value={s.reminderDaysBefore} onChange={(e) => set("reminderDaysBefore", Number(e.target.value))} /></Field>
         <Field label="Fee update reminder window (days)"><Input type="number" min={0} max={60} value={s.feeReminderDays} onChange={(e) => set("feeReminderDays", Number(e.target.value))} /></Field>
+      </CardBody></Card>
+      <Card><CardHeader title="Collection calls & rejections" description="Configurable lists used by call logging and inquiry/application rejection" /><CardBody className="grid gap-4 sm:grid-cols-2">
+        <Field label="Call statuses (one per line)"><Textarea rows={5} value={text.callStatuses} onChange={(e) => setText({ ...text, callStatuses: e.target.value })} /></Field>
+        <Field label="Customer feedback options (one per line)"><Textarea rows={5} value={text.callFeedback} onChange={(e) => setText({ ...text, callFeedback: e.target.value })} /></Field>
+        <Field label="Rejection reasons (one per line)"><Textarea rows={5} value={text.rejectionReasons} onChange={(e) => setText({ ...text, rejectionReasons: e.target.value })} /></Field>
       </CardBody></Card>
       <div className="flex justify-end"><Button type="submit" loading={busy}>Save settings</Button></div>
     </form>

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ADMIN, BASE, Client, pdfBytes, uniq } from "./helpers";
+import { payAndVerify } from "./pay-helpers";
 import { db } from "../../src/lib/firebase/admin";
 import { runAuditRetention } from "../../src/lib/services/audit-retention";
 
@@ -307,7 +308,7 @@ describe("pagination metadata on every capped list", () => {
   it("daily collections: totals cover all payments; transactions are paged", async () => {
     const e = (await admin.get(`/api/emis?inquiryId=${ids[0]}`)).data.items[0].id;
     const today = new Date().toISOString().slice(0, 10);
-    for (let i = 0; i < 3; i++) expect((await agent.post("/api/collections", { emiId: e, amount: "100", collectedDate: today, platform: "UPI", paymentMode: "UPI", transactionId: `PG${sfx}${i}` })).status).toBe(200);
+    for (let i = 0; i < 3; i++) expect((await payAndVerify(agent, admin, { emiId: e, amount: "100", collectedDate: today, platform: "UPI", paymentMode: "UPI", transactionId: `PG${sfx}${i}` })).status).toBe(200);
     const small = await agent.get("/api/daily-collections?limit=1");
     expect(small.data.transactions.length).toBe(1);
     expect(small.data.count).toBe(3);
@@ -347,6 +348,8 @@ describe("pagination metadata on every capped list", () => {
     }
   });
   it("'mark all notifications read' marks every unread notification, not just the first batch", async () => {
+    // Generation is throttled globally for 5 minutes, so other suites may have consumed the window: force it.
+    expect((await fetch(`${BASE}/api/cron/notifications`, { headers: { authorization: `Bearer ${process.env.CRON_SECRET ?? "test-cron-secret"}` } })).status).toBe(200);
     const before = await agent.get("/api/notifications");
     expect(before.status).toBe(200);
     expect(before.data.unread).toBeGreaterThan(0); // overdue EMIs created above notify the assigned agent

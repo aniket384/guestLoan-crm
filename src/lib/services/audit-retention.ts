@@ -15,7 +15,7 @@ export const MIN_PROTECTED_DAYS = 365;
 const DAY = 86_400_000;
 
 /** Action prefixes that are always held for the longer protected period. */
-export const PROTECTED_ACTIONS = ["auth.", "agent.", "settings.", "collection.", "emi.", "payment.", "feeUpdate.", "application.status", "document.access", "audit."];
+export const PROTECTED_ACTIONS = ["auth.", "agent.", "settings.", "collection.", "emi.", "payment.", "feeUpdate.", "application.status", "document.access", "audit.", "loan.", "extension.", "case.", "inquiry.reject", "inquiry.reopen", "ptp.", "visit.photo."];
 export const isProtectedAction = (action: string) => PROTECTED_ACTIONS.some((p) => action.startsWith(p));
 
 const days = (v: string | undefined, d: number) => (v && Number.isFinite(+v) && +v > 0 ? Math.floor(+v) : d);

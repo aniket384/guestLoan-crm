@@ -10,7 +10,7 @@ export const GET = handle(async () => {
 export const PUT = handle(async (req: Request) => {
   const admin = await requireApiAdmin();
   const b = await parseBody(req, settingsSchema);
-  await saveSettings(b);
+  await saveSettings({ ...(await getSettings()), ...b });
   await audit(admin, "settings.update", "settings", "general", "System settings updated");
   return { ok: true };
 });

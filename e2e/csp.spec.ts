@@ -31,7 +31,7 @@ test("login and every app page load and work with zero CSP violations", async ({
   await page.goto("/login");
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
   await uiLogin(page, ADMIN.email, ADMIN.password); // hydration + fetch + navigation under CSP
-  for (const p of ["/dashboard", "/inquiries", "/inquiries/new", "/documents", "/applications", "/sanction-mail", "/disbursement-mail", "/daily-sales", "/daily-collections", "/agents", "/collections", "/settings", "/forbidden"]) {
+  for (const p of ["/dashboard", "/inquiries", "/inquiries/new", "/documents", "/applications", "/sanction-mail", "/disbursement-mail", "/daily-sales", "/daily-collections", "/agents", "/collections", "/loans", "/promises", "/calls", "/field-visits", "/settings", "/forbidden"]) {
     await page.goto(p);
     await page.waitForLoadState("networkidle");
     expect(await w.all(), `CSP violations on ${p}`).toEqual([]);

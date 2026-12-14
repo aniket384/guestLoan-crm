@@ -18,12 +18,18 @@ test("inquiry → documents → status → EMI → collection → defaulter sear
   await page.getByLabel("Customer name *").fill(name);
   await page.getByLabel("Contact / mobile number *").fill("9812345678");
   await page.getByLabel("Email *").fill(`wf_${sfx}@mail.com`);
-  await page.getByLabel("PAN", { exact: true }).fill(pan);
   await page.getByLabel("Residential address *").fill("22 Park Street, Kolkata");
-  await page.getByLabel("Residence type").selectOption("Rented");
+  await page.getByLabel("Loan requirement (₹) *").fill("250000");
+  await page.getByLabel("Monthly salary (₹) *").fill("60000");
   await page.getByRole("button", { name: "Create inquiry" }).click();
   await page.waitForURL(/\/inquiries\/(?!new)[^/]+$/);
   await expect(page.getByRole("heading", { name })).toBeVisible();
+  // PAN / residence type are KYC details, captured on the inquiry page (not on the inquiry form)
+  await page.getByRole("button", { name: "Edit KYC details" }).click();
+  await page.getByLabel("Residence type").selectOption("Rented");
+  await page.getByLabel("PAN", { exact: true }).fill(pan);
+  await page.getByRole("button", { name: "Save KYC details" }).click();
+  await expect(page.getByRole("button", { name: "Save KYC details" })).toHaveCount(0);
   const detailUrl = page.url();
 
   // checklist: rented => rent agreement, no electricity bill
@@ -65,17 +71,27 @@ test("inquiry → documents → status → EMI → collection → defaulter sear
   await expect(page.getByText("EMI #1 · ₹2,500.75")).toBeVisible();
   await expect(page.getByText(/12 days overdue/)).toBeVisible();
 
-  // --- partial collection with transaction id
+  // --- partial collection with transaction id (recorded as pending, applied only after verification)
+  const inquiryUrl = page.url();
   await page.getByRole("button", { name: "Record payment" }).click();
   const dlg = page.getByRole("dialog");
-  await dlg.getByLabel("Amount collected (₹) *").fill("500.25");
-  await dlg.getByLabel("Payment mode *").selectOption("UPI");
+  await dlg.getByRole("radio", { name: /Part paid/ }).check(); // amount is locked to the balance under "Full payment"
+  await dlg.getByLabel("Current payment amount (₹) *").fill("500.25");
+  await dlg.getByLabel("Payment method *").selectOption("UPI");
   await dlg.getByLabel("Payment platform *").fill("PhonePe");
-  await dlg.getByRole("button", { name: "Mark collection completed" }).click();
+  await dlg.getByRole("button", { name: "Submit for verification" }).click();
   await expect(dlg.getByRole("alert")).toContainText(/Transaction ID is required/);
-  await dlg.getByLabel("Transaction ID *").fill(`UPI${sfx}`);
-  await dlg.getByRole("button", { name: "Mark collection completed" }).click();
-  await expect(page.getByText("Collection recorded")).toBeVisible();
+  await dlg.getByLabel("Transaction ID / UTR *").fill(`UPI${sfx}`);
+  await dlg.getByRole("button", { name: "Submit for verification" }).click();
+  await expect(page.getByText("Payment recorded and sent for verification")).toBeVisible();
+  await expect(page.getByText(/Paid ₹0.00/)).toBeVisible(); // not counted until verified
+
+  // --- admin verifies the payment; only then does the balance change
+  page.once("dialog", (d) => d.accept());
+  await page.goto("/collections?tab=payments");
+  await page.locator("tr", { hasText: name }).getByRole("button", { name: "Verify" }).click();
+  await expect(page.getByText("Payment verified")).toBeVisible();
+  await page.goto(inquiryUrl);
   await expect(page.getByText(/Paid ₹500.25/)).toBeVisible();
 
   // --- defaulters by PAN (admin sees full PAN)

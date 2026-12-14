@@ -91,7 +91,7 @@ export async function getChecklist(actor: SessionUser, inquiryId: string) {
 }
 
 /** Verify the real file signature; the client-declared MIME type alone is not trusted. */
-function matchesMagic(type: string, b: Buffer): boolean {
+export function matchesMagic(type: string, b: Buffer): boolean {
   const at = (o: number, sig: number[]) => sig.every((v, i) => b[o + i] === v);
   if (type === "application/pdf") return at(0, [0x25, 0x50, 0x44, 0x46, 0x2d]);
   if (type === "image/jpeg") return at(0, [0xff, 0xd8, 0xff]);

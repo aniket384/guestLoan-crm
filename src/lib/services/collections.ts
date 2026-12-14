@@ -7,25 +7,69 @@ import { can } from "@/lib/auth/permissions";
 import { ApiError, badRequest, notFound } from "@/lib/auth/guard";
 import type { SessionUser } from "@/lib/auth/session";
 import type { CollectionDoc, CustomerDoc, EmiDoc } from "@/lib/types";
+import type { CollectionStatus, PaymentStatus } from "@/lib/constants";
 import { getCustomer, getInquiryRaw, addHistory, panHash } from "./inquiries";
 import { getSettings } from "./settings";
 import { maskPan } from "@/lib/pan";
 
-export type EmiView = EmiDoc & {
-  outstandingMinor: number;
-  overdueDays: number;
-  displayStatus: "Paid" | "Partially Paid" | "Overdue" | "Due Today" | "Upcoming";
+/** Denormalised helpers kept on the EMI document by the payment / PTP transactions (absent on legacy records). */
+export type EmiDocExt = EmiDoc & {
+  /** Sum of PENDING_VERIFICATION payments not yet applied to paidMinor. */
+  pendingMinor?: number;
+  /** The one open Promise-to-Pay for this EMI, if any. */
+  activePtp?: { id: string; date: string; amountMinor: number } | null;
 };
 
-export function decorate(e: EmiDoc, today: string): EmiView {
+export type CollectionStatusView = CollectionStatus | "UPCOMING" | "DUE_TODAY" | "SUPERSEDED";
+
+export type EmiView = EmiDocExt & {
+  outstandingMinor: number;
+  overdueDays: number;
+  /** Unverified amount awaiting admin verification (never reduces outstanding). */
+  pendingAmountMinor: number;
+  /** What can still be submitted as a new payment (outstanding minus pending). */
+  availableMinor: number;
+  overdue: boolean;
+  /** PTP recorded and still in the future/today: status NEW_PTP. A PTP never reduces outstanding. */
+  ptpActive: boolean;
+  /** The recorded PTP date has passed while the EMI is still unpaid. */
+  ptpMissed: boolean;
+  /** Derived from the EMI, verified payments and PTP. Never set by hand. */
+  collectionStatus: CollectionStatusView;
+  /** Inquiry number, shown as the loan account number until the EMI belongs to a loan (loanNo). */
+  inquiryNo?: string;
+  /** Legacy status names, kept for existing consumers. */
+  displayStatus: "Paid" | "Partially Paid" | "Overdue" | "Due Today" | "Upcoming" | "Superseded";
+};
+
+/** Pure status derivation (unit-tested): PAID > NEW_PTP > PART_PAID > OVERDUE > DUE_TODAY > UPCOMING. */
+export function deriveCollectionStatus(e: Pick<EmiDocExt, "open" | "superseded" | "paidMinor" | "dueDate" | "activePtp">, today: string): CollectionStatusView {
+  if (e.superseded) return "SUPERSEDED";
+  if (!e.open) return "PAID";
+  if (e.activePtp && e.activePtp.date >= today) return "NEW_PTP";
+  if (e.paidMinor > 0) return "PART_PAID";
+  if (e.dueDate < today) return "OVERDUE";
+  if (e.dueDate === today) return "DUE_TODAY";
+  return "UPCOMING";
+}
+
+export function decorate(e: EmiDocExt, today: string): EmiView {
   const outstandingMinor = e.amountMinor - e.paidMinor;
-  const overdueDays = e.open && e.dueDate < today ? diffDays(today, e.dueDate) : 0;
+  const pendingAmountMinor = Math.max(0, e.pendingMinor ?? 0);
+  const overdue = e.open && !e.superseded && e.dueDate < today;
+  const overdueDays = overdue ? diffDays(today, e.dueDate) : 0;
   let displayStatus: EmiView["displayStatus"] = "Upcoming";
-  if (!e.open) displayStatus = "Paid";
+  if (e.superseded) displayStatus = "Superseded";
+  else if (!e.open) displayStatus = "Paid";
   else if (e.dueDate < today) displayStatus = "Overdue";
   else if (e.dueDate === today) displayStatus = "Due Today";
   else if (e.paidMinor > 0) displayStatus = "Partially Paid";
-  return { ...e, outstandingMinor, overdueDays, displayStatus };
+  const ptpActive = !!e.activePtp && e.activePtp.date >= today && e.open && !e.superseded;
+  const ptpMissed = !!e.activePtp && e.activePtp.date < today && e.open && !e.superseded;
+  return {
+    ...e, outstandingMinor, overdueDays, overdue, pendingAmountMinor, availableMinor: Math.max(0, outstandingMinor - pendingAmountMinor),
+    ptpActive, ptpMissed, collectionStatus: deriveCollectionStatus(e, today), displayStatus,
+  };
 }
 
 export function addMonths(date: string, n: number): string {
@@ -106,11 +150,12 @@ export async function listEmis(actor: SessionUser, f: EmiFilters) {
     if (f.status) memFilter = statusFilter(f.status, today);
   } else {
     switch (f.status) {
-      case "paid": q = q.where("open", "==", false); break;
+      case "paid": q = q.where("open", "==", false); memFilter = statusFilter("paid", today); break; // superseded rows are also open=false
       case "overdue": q = q.where("open", "==", true).where("dueDate", "<", today); break;
       case "due_today": q = q.where("open", "==", true).where("dueDate", "==", today); break;
       case "upcoming": q = q.where("open", "==", true).where("dueDate", ">", today); break;
       case "open": q = q.where("open", "==", true); break;
+      case "part_paid": case "new_ptp": q = q.where("open", "==", true); memFilter = statusFilter(f.status, today); break;
     }
   }
   if (f.from) q = q.where("dueDate", ">=", f.from);
@@ -121,24 +166,41 @@ export async function listEmis(actor: SessionUser, f: EmiFilters) {
   if (cs) query = q.startAfter(cs).limit(limit + 1);
   const res = await query.get();
   const docs = res.docs.slice(0, limit);
-  let items = docs.map((d) => decorate(plain<EmiDoc>(d.data(), d.id), today));
+  let items = docs.map((d) => decorate(plain<EmiDocExt>(d.data(), d.id), today));
   if (memFilter) items = items.filter(memFilter);
+  const inqIds = [...new Set(items.map((i) => i.inquiryId))];
+  if (inqIds.length) {
+    const snaps = await db().getAll(...inqIds.map((id) => db().collection(COL.inquiries).doc(id)));
+    const nos = new Map(snaps.filter((x) => x.exists).map((x) => [x.id, x.data()!.inquiryNo as string]));
+    items = items.map((i) => ({ ...i, inquiryNo: nos.get(i.inquiryId) }));
+  }
   return { items, nextCursor: res.docs.length > limit ? docs[docs.length - 1].ref.path : null, today };
 }
 
 function statusFilter(s: string, today: string): (e: EmiView) => boolean {
   return (e) => {
-    if (s === "paid") return !e.open;
+    if (s === "paid") return !e.open && !e.superseded;
     if (s === "overdue") return e.displayStatus === "Overdue";
     if (s === "due_today") return e.displayStatus === "Due Today";
     if (s === "upcoming") return e.open && e.dueDate > today;
-    if (s === "open") return e.open;
+    if (s === "open") return e.open && !e.superseded;
+    if (s === "part_paid") return e.collectionStatus === "PART_PAID";
+    if (s === "new_ptp") return e.collectionStatus === "NEW_PTP";
     return true;
   };
 }
 
-const txnDocId = (platform: string, txn: string) => "txn_" + createHash("sha1").update(`${platform.toLowerCase()}|${txn.toLowerCase()}`).digest("hex");
+export const txnDocId = (platform: string, txn: string) => "txn_" + createHash("sha1").update(`${platform.toLowerCase()}|${txn.toLowerCase()}`).digest("hex");
 
+/** Legacy payments (no verificationStatus) were applied instantly, so they count as VERIFIED everywhere. */
+export const paymentStatusOf = (c: { verificationStatus?: PaymentStatus | null }): PaymentStatus => c.verificationStatus ?? "VERIFIED";
+export const isCounted = (c: { verificationStatus?: PaymentStatus | null }) => paymentStatusOf(c) === "VERIFIED";
+
+/**
+ * Records a payment as PENDING_VERIFICATION. It does NOT change the EMI's paid amount; that happens only when an authorised
+ * user verifies it (payments.ts). Duplicate guard: one immutable ledger key per platform+transaction ID. A key whose payment was
+ * REJECTED may be re-submitted (the rejected collection stays in history; the ledger then points at the new submission).
+ */
 export async function recordCollection(
   actor: SessionUser,
   input: { emiId: string; amountMinor: number; collectedDate: string; transactionId: string; platform: string; paymentMode: string; remarks: string },
@@ -153,27 +215,37 @@ export async function recordCollection(
   await db().runTransaction(async (tx) => {
     const es = await tx.get(emiRef);
     if (!es.exists) throw notFound("EMI not found");
-    const e = es.data() as EmiDoc;
+    const e = es.data() as EmiDocExt;
     await emiAccess(actor, e);
+    if (e.superseded) throw new ApiError(409, "This installment was replaced by a loan extension");
     const outstanding = e.amountMinor - e.paidMinor;
     if (!e.open || outstanding <= 0) throw new ApiError(409, "EMI is already fully paid");
+    const pending = Math.max(0, e.pendingMinor ?? 0);
     if (input.amountMinor > outstanding) throw badRequest("Amount exceeds outstanding balance");
+    if (input.amountMinor > outstanding - pending) throw badRequest(`Amount exceeds outstanding balance: ${pending / 100} is already awaiting verification`);
     const dup = await tx.get(ledgerRef);
-    if (dup.exists) throw new ApiError(409, "This transaction ID has already been recorded for this platform");
-    const paid = e.paidMinor + input.amountMinor;
+    let previousIds: string[] = [];
+    if (dup.exists) {
+      const d = dup.data() as { verificationStatus?: PaymentStatus; collectionId?: string; previousCollectionIds?: string[] };
+      if (d.verificationStatus !== "REJECTED") throw new ApiError(409, "This transaction ID has already been recorded for this platform");
+      previousIds = [...(d.previousCollectionIds ?? []), ...(d.collectionId ? [d.collectionId] : [])];
+    }
     const now = nowIso();
-    tx.update(emiRef, { paidMinor: paid, open: paid < e.amountMinor, updatedAt: now });
+    tx.update(emiRef, { pendingMinor: pending + input.amountMinor, updatedAt: now });
     const col = {
       emiId: input.emiId, inquiryId: e.inquiryId, customerId: e.customerId, customerName: e.customerName, assignedAgentId: e.assignedAgentId,
       amountMinor: input.amountMinor, collectedDate: input.collectedDate, transactionId: input.transactionId, platform: input.platform,
-      paymentMode: input.paymentMode, enteredBy: actor.uid, enteredByName: actor.name, remarks: input.remarks, status: "Completed", installmentNo: e.installmentNo, createdAt: now,
+      paymentMode: input.paymentMode, enteredBy: actor.uid, enteredByName: actor.name, remarks: input.remarks, status: "Pending verification", installmentNo: e.installmentNo,
+      loanId: e.loanId ?? null, loanNo: e.loanNo ?? null, createdAt: now,
+      verificationStatus: "PENDING_VERIFICATION" as PaymentStatus, proofPath: null, verifiedBy: null, verifiedByName: null, verifiedAt: null, rejectionReason: null,
+      statusHistory: [{ status: "PENDING_VERIFICATION", at: now, by: actor.uid, byName: actor.name }],
     };
     tx.set(colRef, col);
-    // Immutable ledger entry: never updated or deleted (rules deny client writes; no API deletes).
-    tx.set(ledgerRef, { ...col, collectionId: colRef.id, immutable: true });
-    await audit(actor, "collection.record", "collection", colRef.id, `Collected ${input.amountMinor / 100} for ${e.customerName} EMI #${e.installmentNo}`, { transactionId: input.transactionId, platform: input.platform }, tx);
+    // Ledger entry guards duplicates. Its verificationStatus mirrors the payment through verify/reject/reverse (admin-only, audited).
+    tx.set(ledgerRef, { ...col, collectionId: colRef.id, immutable: true, previousCollectionIds: previousIds });
+    await audit(actor, "collection.record", "collection", colRef.id, `Recorded ${input.amountMinor / 100} (pending verification) for ${e.customerName} EMI #${e.installmentNo}`, { transactionId: input.transactionId, platform: input.platform }, tx);
   });
-  return { id: colRef.id };
+  return { id: colRef.id, verificationStatus: "PENDING_VERIFICATION" as PaymentStatus };
 }
 
 export async function listCollections(actor: SessionUser, f: { from: string; to: string; agentId?: string }) {
@@ -181,7 +253,8 @@ export async function listCollections(actor: SessionUser, f: { from: string; to:
   const scoped = actor.role === "ADMIN" ? f.agentId : actor.uid;
   if (scoped) q = q.where("assignedAgentId", "==", scoped);
   const { docs, incomplete } = await scanAll(q.where("collectedDate", ">=", f.from).where("collectedDate", "<=", f.to).orderBy("collectedDate", "desc"));
-  return { cols: docs.map((d) => plain<CollectionDoc>(d.data(), d.id)), incomplete };
+  const all = docs.map((d) => plain<CollectionDoc>(d.data(), d.id));
+  return { cols: all.filter(isCounted), pendingCols: all.filter((c) => paymentStatusOf(c) === "PENDING_VERIFICATION"), incomplete };
 }
 
 export async function emiHistory(actor: SessionUser, emiId: string) {
@@ -189,7 +262,7 @@ export async function emiHistory(actor: SessionUser, emiId: string) {
   if (!es.exists) throw notFound("EMI not found");
   await emiAccess(actor, es.data() as EmiDoc);
   const snap = await db().collection(COL.collections).where("emiId", "==", emiId).get();
-  return snap.docs.map((d) => plain<CollectionDoc>(d.data(), d.id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return snap.docs.map((d) => { const c = plain<CollectionDoc>(d.data(), d.id); return { ...c, verificationStatus: paymentStatusOf(c) }; }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 /** Defaulters: customers with overdue open EMIs. PAN search needs the full PAN unless the user may view full PANs. */
@@ -199,7 +272,7 @@ export async function listDefaulters(actor: SessionUser, panQuery?: string, page
   let q: FirebaseFirestore.Query = db().collection(COL.emiRecords).where("open", "==", true).where("dueDate", "<", today);
   if (actor.role !== "ADMIN") q = q.where("assignedAgentId", "==", actor.uid);
   const { docs, incomplete } = await scanAll(q.orderBy("dueDate", "asc"));
-  const emis = docs.map((d) => decorate(plain<EmiDoc>(d.data(), d.id), today));
+  const emis = docs.map((d) => decorate(plain<EmiDocExt>(d.data(), d.id), today));
   const custIds = [...new Set(emis.map((e) => e.customerId))];
   const custSnaps = custIds.length ? await db().getAll(...custIds.map((id) => db().collection(COL.customers).doc(id))) : [];
   const custMap = new Map(custSnaps.filter((s) => s.exists).map((s) => [s.id, s.data() as CustomerDoc]));
@@ -227,7 +300,7 @@ export async function listDefaulters(actor: SessionUser, panQuery?: string, page
 export async function collectionSummary(actor: SessionUser, from: string, to: string, agentId?: string, page: { limit: number; offset: number } = { limit: 100, offset: 0 }) {
   const settings = await getSettings();
   const today = todayStr(settings.timezone);
-  const { cols, incomplete } = await listCollections(actor, { from, to, agentId });
+  const { cols, pendingCols, incomplete } = await listCollections(actor, { from, to, agentId });
   const scoped = actor.role === "ADMIN" ? agentId : actor.uid;
   const base = () => {
     let q: FirebaseFirestore.Query = db().collection(COL.emiRecords).where("open", "==", true);
@@ -247,6 +320,7 @@ export async function collectionSummary(actor: SessionUser, from: string, to: st
   return {
     totalMinor: cols.reduce((s, c) => s + c.amountMinor, 0), count: cols.length,
     pending: pending.data().count, overdue: overdue.data().count,
+    pendingVerificationCount: pendingCols.length, pendingVerificationMinor: pendingCols.reduce((a, c) => a + c.amountMinor, 0),
     byAgent: [...byAgent.values()].sort((a, b) => b.amountMinor - a.amountMinor),
     byDay: [...byDay.entries()].sort().map(([date, amountMinor]) => ({ date, amountMinor })),
     ...(() => { const { items, meta } = pageOf(cols, page, incomplete); return { transactions: items, meta }; })(),

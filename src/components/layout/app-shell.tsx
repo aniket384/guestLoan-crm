@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import * as D from "@radix-ui/react-dialog";
 import {
-  LayoutDashboard, FileText, FileCheck2, ClipboardList, MailCheck, Send, TrendingUp, Wallet, Users, HandCoins, Settings,
+  LayoutDashboard, FileText, FileCheck2, ClipboardList, MailCheck, Send, TrendingUp, Wallet, Users, HandCoins, Settings, Landmark, CalendarClock, PhoneCall, MapPin,
   Menu as MenuIcon, Bell, Search, ChevronRight, LogOut, PanelLeftClose, PanelLeftOpen, ChevronDown, X, CheckCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -15,7 +15,7 @@ import { fmtDate } from "@/lib/dates";
 import { Badge } from "@/components/ui/badge";
 
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  LayoutDashboard, FileText, FileCheck2, ClipboardList, MailCheck, Send, TrendingUp, Wallet, Users, HandCoins, Settings,
+  LayoutDashboard, FileText, FileCheck2, ClipboardList, MailCheck, Send, TrendingUp, Wallet, Users, HandCoins, Settings, Landmark, CalendarClock, PhoneCall, MapPin,
 };
 export type NavEntry = { href: string; icon: string; key: string; label: string };
 type ShellUser = { name: string; email: string; role: string };

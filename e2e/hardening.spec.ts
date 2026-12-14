@@ -3,7 +3,7 @@ import { ADMIN, apiLogin, uiLogin } from "./helpers";
 
 const sfx = Math.random().toString(36).slice(2, 8);
 const mkAgent = (tag: string) => ({ name: `Hard ${tag} ${sfx}`, email: `hard_${tag}_${sfx}@test.com`, password: "AgentPass123" });
-const base = () => process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000";
+const base = () => process.env.PLAYWRIGHT_BASE_URL ?? process.env.API_BASE ?? "http://localhost:3000";
 test.describe.configure({ mode: "serial" });
 
 test("login rate limit: repeated wrong passwords show a clear 'try again later' message, then the lock ends", async ({ page, request }) => {

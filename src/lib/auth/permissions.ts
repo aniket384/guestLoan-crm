@@ -26,6 +26,10 @@ export const NAV: NavItem[] = [
   { key: "daily-collections", href: "/daily-collections", icon: "Wallet", perm: "collections.view" },
   { key: "agents", href: "/agents", icon: "Users", perm: null, adminOnly: true },
   { key: "collections", href: "/collections", icon: "HandCoins", perm: "collections.view" },
+  { key: "loans", href: "/loans", icon: "Landmark", perm: "loans.view" },
+  { key: "ptp", href: "/promises", icon: "CalendarClock", perm: "ptp.view" },
+  { key: "calls", href: "/calls", icon: "PhoneCall", perm: "calls.view" },
+  { key: "visits", href: "/field-visits", icon: "MapPin", perm: "visits.view" },
   { key: "settings", href: "/settings", icon: "Settings", perm: null, adminOnly: true },
 ];
 

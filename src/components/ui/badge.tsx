@@ -19,5 +19,8 @@ const statusTone: Record<string, Tone> = {
   "Not Uploaded": "neutral", Uploaded: "blue", "Pending Verification": "orange", Verified: "green", Rejected: "red", "Re-upload Required": "red",
   Paid: "green", Overdue: "red", "Due Today": "orange", Upcoming: "blue", "Partially Paid": "orange", "Partially Collected": "orange", "Not Collected": "red",
   Scheduled: "orange", Updated: "green", Active: "green", Inactive: "neutral",
+  PAID: "green", OVERDUE: "red", NEW_PTP: "indigo", PART_PAID: "orange", UPCOMING: "blue", DUE_TODAY: "orange", SUPERSEDED: "neutral",
+  PENDING_VERIFICATION: "orange", VERIFIED: "green", REJECTED: "red", REVERSED: "neutral",
+  PENDING: "orange", KEPT: "green", MISSED: "red", CANCELLED: "neutral",
 };
-export const StatusBadge = ({ status }: { status: string }) => <Badge tone={statusTone[status] ?? "neutral"}>{status}</Badge>;
+export const StatusBadge = ({ status }: { status: string }) => <Badge tone={statusTone[status] ?? "neutral"}>{status.replaceAll("_", " ")}</Badge>;

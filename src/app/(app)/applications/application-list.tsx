@@ -9,7 +9,7 @@ import { Input, Select, Textarea } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/label";
-import { StatusBadge } from "@/components/ui/badge";
+import { InquiryStatusBadge } from "@/components/crm/inquiry-status-badge";
 import { DataTable } from "@/components/crm/data-table";
 import { useDebounced, useFetch } from "@/components/crm/use-fetch";
 import { api, act } from "@/lib/api-client";
@@ -38,13 +38,13 @@ export function ApplicationList({ isAdmin, canEdit, canApprove }: { isAdmin: boo
   const columns = useMemo<ColumnDef<ApplicationRow, unknown>[]>(() => [
     { header: "Inquiry", cell: ({ row }) => <Link className="font-medium text-indigo-700 hover:underline" href={`/inquiries/${row.original.id}`}>{row.original.inquiryNo}</Link> },
     { header: "Customer", cell: ({ row }) => row.original.customerName },
-    { header: "Status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+    { header: "Status", cell: ({ row }) => <InquiryStatusBadge status={row.original.status} rejected={row.original.rejected} reason={row.original.rejectionReason} showReason /> },
     { header: "Agent", cell: ({ row }) => row.original.assignedAgentName ?? "—" },
     { header: "Updated", cell: ({ row }) => <div><div>{fmtDateTime(row.original.updatedAt)}</div><div className="text-xs text-slate-500">by {row.original.updatedByName}</div></div> },
     { header: "Remarks", cell: ({ row }) => <span className="line-clamp-2 max-w-48 text-slate-600">{row.original.remarks || "—"}</span> },
     { header: "", id: "a", cell: ({ row }) => (
       <div className="flex gap-1">
-        {canEdit && <Button size="sm" variant="secondary" onClick={() => { setEdit(row.original); setSel(row.original.status); setRem(""); }}>Update</Button>}
+        {canEdit && !row.original.rejected && <Button size="sm" variant="secondary" onClick={() => { setEdit(row.original); setSel(row.original.status); setRem(""); }}>Update</Button>}
         <Button size="sm" variant="ghost" aria-label="History" onClick={() => setHist(row.original)}><History className="h-4 w-4" /></Button>
       </div>
     ) },
@@ -54,16 +54,16 @@ export function ApplicationList({ isAdmin, canEdit, canApprove }: { isAdmin: boo
     <Card>
       <div className="grid gap-3 border-b border-slate-100 p-3 sm:grid-cols-3 sm:p-4">
         <Input aria-label="Search" placeholder="Search customer or inquiry ID" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All statuses</option>{INQUIRY_STATUSES.map((s) => <option key={s}>{s}</option>)}</Select>
+        <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All statuses</option>{INQUIRY_STATUSES.map((s) => <option key={s}>{s}</option>)}<option value="Rejected">Rejected</option></Select>
         {isAdmin && <Select aria-label="Agent" value={agentId} onChange={(e) => setAgentId(e.target.value)}><option value="">All agents</option>{agents.data?.items.map((a) => <option key={a.uid} value={a.uid}>{a.name}</option>)}</Select>}
       </div>
       {error && <p role="alert" className="px-4 py-3 text-sm text-red-600">{error}</p>}
       <DataTable data={data?.items ?? []} columns={columns} loading={loading} emptyTitle="No applications found" card={(r) => (
         <div>
-          <div className="flex items-start justify-between gap-2"><Link href={`/inquiries/${r.id}`} className="font-medium text-indigo-700">{r.inquiryNo}</Link><StatusBadge status={r.status} /></div>
+          <div className="flex items-start justify-between gap-2"><Link href={`/inquiries/${r.id}`} className="font-medium text-indigo-700">{r.inquiryNo}</Link><InquiryStatusBadge status={r.status} rejected={r.rejected} reason={r.rejectionReason} showReason /></div>
           <p className="text-sm text-slate-900">{r.customerName}</p>
           <p className="text-xs text-slate-500">{r.assignedAgentName ?? "Unassigned"} · {fmtDateTime(r.updatedAt)} · {r.updatedByName}</p>
-          <div className="mt-2 flex gap-2">{canEdit && <Button size="sm" variant="secondary" onClick={() => { setEdit(r); setSel(r.status); setRem(""); }}>Update</Button>}<Button size="sm" variant="ghost" onClick={() => setHist(r)}>History</Button></div>
+          <div className="mt-2 flex gap-2">{canEdit && !r.rejected && <Button size="sm" variant="secondary" onClick={() => { setEdit(r); setSel(r.status); setRem(""); }}>Update</Button>}<Button size="sm" variant="ghost" onClick={() => setHist(r)}>History</Button></div>
         </div>
       )} />
       <ListNotice meta={data?.meta} onMore={pg.more} noun="applications" />

@@ -15,7 +15,7 @@ import { fmtDate } from "@/lib/dates";
 import type { CollectionDoc } from "@/lib/types";
 
 type Data = {
-  from: string; to: string; today: string; totalMinor: number; count: number; pending: number; overdue: number;
+  from: string; to: string; today: string; totalMinor: number; count: number; pending: number; overdue: number; pendingVerificationCount: number; pendingVerificationMinor: number;
   byAgent: { agent: string; count: number; amountMinor: number }[]; byDay: { date: string; amountMinor: number }[]; transactions: CollectionDoc[]; meta: PageMeta;
 };
 
@@ -43,6 +43,12 @@ export function CollectionsView({ isAdmin, canExport }: { isAdmin: boolean; canE
             <StatCard label="Pending collections" value={d.pending} icon={Hourglass} tone="orange" href="/collections?status=open" />
             <StatCard label="Overdue collections" value={d.overdue} icon={AlertTriangle} tone="red" href="/collections?status=overdue" />
           </div>
+          {d.pendingVerificationCount > 0 && (
+            <p data-testid="pending-verification-note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              {d.pendingVerificationCount} payment(s) worth <b>{formatMinor(d.pendingVerificationMinor)}</b> are awaiting verification and are <b>not</b> included in the collected total.{" "}
+              <a className="font-medium underline" href="/collections?tab=payments">Review</a>
+            </p>
+          )}
           <div className="grid gap-4 lg:grid-cols-2">
             <Card className="min-w-0"><CardHeader title="Agent-wise collections" />
               {d.byAgent.length ? <ul className="divide-y divide-slate-100">{d.byAgent.map((a) => <li key={a.agent} className="flex items-center justify-between px-5 py-2.5 text-sm"><span>{a.agent}</span><span><b>{formatMinor(a.amountMinor)}</b> <span className="text-xs text-slate-500">({a.count})</span></span></li>)}</ul> : <Empty title="No collections in this range" />}

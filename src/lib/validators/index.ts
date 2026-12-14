@@ -42,14 +42,19 @@ export const customerPatchSchema = z.object({
   salaryDate: z.number().int().min(1).max(31).nullable().optional(),
 });
 
+/** Requested loan amount and customer monthly salary (₹ in, minor units out). Optional at API level; positive when present. */
 export const inquiryCreateSchema = z.object({
   customer: customerInputSchema,
   assignedAgentId: z.string().min(1).nullable().optional(),
+  loanRequirement: moneyStr.optional(),
+  monthlySalary: moneyStr.optional(),
   remarks: z.string().trim().max(2000).optional().default(""),
 });
 
 export const inquiryUpdateSchema = z.object({
   customer: customerPatchSchema.optional(),
+  loanRequirement: moneyStr.optional(),
+  monthlySalary: moneyStr.optional(),
   remarks: z.string().trim().max(2000).optional(),
 });
 
@@ -121,6 +126,9 @@ export const settingsSchema = z.object({
   companyName: z.string().trim().min(1).max(100),
   paymentPlatforms: z.array(z.string().trim().min(1).max(60)).min(1).max(30),
   paymentModes: z.array(z.string().trim().min(1).max(60)).min(1).max(30),
+  callStatuses: z.array(z.string().trim().min(1).max(60)).min(1).max(30).optional(),
+  callFeedback: z.array(z.string().trim().min(1).max(120)).min(1).max(40).optional(),
+  rejectionReasons: z.array(z.string().trim().min(1).max(120)).min(1).max(40).optional(),
   reminderDaysBefore: z.number().int().min(0).max(30),
   feeReminderDays: z.number().int().min(0).max(60),
   timezone: z.string().min(3).max(60),

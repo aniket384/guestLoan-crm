@@ -63,6 +63,10 @@ npm run dev:emulator         # loads .env.emulator and starts Next on :3000
 3. Deploy rules/indexes: `firebase deploy --only firestore:rules,firestore:indexes,storage`.
 See [DEPLOYMENT.md](DEPLOYMENT.md).
 
+## Collections, field operations, cases and loan extension
+
+Additional modules: payment verification and Promise to Pay (`/collections`, `/promises`), loans and extensions (`/loans`), collection calls (`/calls`), field visits (`/field-visits`), case status and rejection (inquiry detail page). See [DATABASE.md](DATABASE.md), [API.md](API.md), [WORKFLOWS.md](WORKFLOWS.md) and [CHANGELOG.md](CHANGELOG.md). Seed demo data on a test deployment with `BASE_URL=https://<host> npm run demo:data` (add `DEMO_FORCE_EXTRAS=1` once to add loans, cases, bank accounts, calls, PTP and visits to already-seeded demo customers).
+
 ## Quality gates
 ```bash
 npm run typecheck

@@ -6,23 +6,26 @@ import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Archive, ArchiveRestore, ArrowLeft, Mail, MapPin, Pencil, Phone, Plus, UserCog, Briefcase, CalendarDays, IdCard } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, Banknote, Mail, MapPin, Pencil, Phone, Plus, UserCog, Briefcase, CalendarDays, IdCard, ShieldCheck, Wallet } from "lucide-react";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/badge";
+import { InquiryStatusBadge } from "@/components/crm/inquiry-status-badge";
 import { Modal } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/label";
-import { Select, Textarea } from "@/components/ui/input";
+import { Input, Select, Textarea } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/states";
 import { CustomerFields, toCustomerPayload, type CustomerFormValues } from "@/components/crm/customer-fields";
 import { Checklist, type ChecklistData } from "@/components/crm/checklist";
 import { AddEmiDialog, RecordPaymentDialog } from "@/components/crm/emi-dialogs";
+import { InquiryExtras } from "@/components/crm/inquiry-extras";
+import type { XPerms } from "@/components/crm/sections/types";
 import { useFetch } from "@/components/crm/use-fetch";
 import { api, act } from "@/lib/api-client";
 import { INQUIRY_STATUSES } from "@/lib/constants";
 import { PAN_REGEX } from "@/lib/pan";
 import { fmtDate, fmtDateTime } from "@/lib/dates";
-import { formatMinor } from "@/lib/money";
+import { formatMinor, minorToInput } from "@/lib/money";
 import type { CustomerDoc, InquiryDoc } from "@/lib/types";
 import type { EmiView } from "@/lib/services/collections";
 
@@ -34,11 +37,11 @@ const editSchema = z.object({
   email: z.string().trim().email("Enter a valid email"),
   phone: z.string().trim().regex(/^[0-9+\-\s]{10,15}$/, "Enter a valid mobile number"),
   address: z.string().trim().min(5, "Enter the residential address"),
-  officeAddress: z.string().optional(),
-  pan: z.string().trim().toUpperCase().refine((v) => !v || PAN_REGEX.test(v), "Invalid PAN format").optional(),
-  residenceType: z.enum(["Owned", "Rented", ""]).optional(),
   salaryDate: z.string().optional().refine((v) => !v || (Number(v) >= 1 && Number(v) <= 31), "Enter 1–31"),
+  loanRequirement: z.string().optional().refine((v) => !v || (/^\d+(\.\d{1,2})?$/.test(v.replace(/,/g, "")) && Number(v.replace(/,/g, "")) > 0), "Enter a positive amount"),
+  monthlySalary: z.string().optional().refine((v) => !v || (/^\d+(\.\d{1,2})?$/.test(v.replace(/,/g, "")) && Number(v.replace(/,/g, "")) > 0), "Enter a positive amount"),
 });
+type EditValues = CustomerFormValues & { loanRequirement?: string; monthlySalary?: string };
 
 function Row({ icon: Icon, label, children }: { icon: React.ComponentType<{ className?: string }>; label: string; children: React.ReactNode }) {
   return (
@@ -49,12 +52,15 @@ function Row({ icon: Icon, label, children }: { icon: React.ComponentType<{ clas
   );
 }
 
-export function InquiryDetail({ id, perms }: { id: string; perms: Perms }) {
+export function InquiryDetail({ id, perms, xperms }: { id: string; perms: Perms; xperms: XPerms }) {
   const detail = useFetch<Detail>(`/api/inquiries/${id}`);
   const checklist = useFetch<ChecklistData>(perms.docView ? `/api/inquiries/${id}/checklist` : null);
   const emis = useFetch<{ items: EmiView[] }>(perms.colView ? `/api/emis?inquiryId=${id}` : null);
   const agents = useFetch<{ items: { uid: string; name: string }[] }>(perms.assign ? "/api/directory" : null);
-  const [modal, setModal] = useState<null | "edit" | "assign" | "status" | "emi">(null);
+  const [modal, setModal] = useState<null | "edit" | "assign" | "status" | "emi" | "kyc">(null);
+  const [kyc, setKyc] = useState({ pan: "", officeAddress: "", residenceType: "" });
+  const [kycErr, setKycErr] = useState("");
+  const [kycBusy, setKycBusy] = useState(false);
   const [pay, setPay] = useState<EmiView | null>(null);
   const [remark, setRemark] = useState("");
   const [agentSel, setAgentSel] = useState("");
@@ -63,11 +69,15 @@ export function InquiryDetail({ id, perms }: { id: string; perms: Perms }) {
 
   const reloadAll = () => { detail.reload(); checklist.reload(); emis.reload(); };
   const d = detail.data;
-  const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm<CustomerFormValues>({ resolver: zodResolver(editSchema) as never });
+  const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm<EditValues>({ resolver: zodResolver(editSchema) as never });
   useEffect(() => {
     if (d?.customer && modal === "edit") {
       const c = d.customer;
-      reset({ name: c.name, email: c.email, phone: c.phone, address: c.address, officeAddress: c.officeAddress ?? "", pan: "", residenceType: c.residenceType ?? "", salaryDate: c.salaryDate ? String(c.salaryDate) : "" });
+      reset({
+        name: c.name, email: c.email, phone: c.phone, address: c.address, salaryDate: c.salaryDate ? String(c.salaryDate) : "",
+        loanRequirement: d.inquiry.loanRequirementMinor ? minorToInput(d.inquiry.loanRequirementMinor) : "",
+        monthlySalary: d.inquiry.monthlySalaryMinor ? minorToInput(d.inquiry.monthlySalaryMinor) : "",
+      });
     }
   }, [d, modal, reset]);
 
@@ -77,12 +87,28 @@ export function InquiryDetail({ id, perms }: { id: string; perms: Perms }) {
 
   const statusOptions = INQUIRY_STATUSES.filter((s) => perms.appApprove || (s !== "Approved" && s !== "Completed"));
 
-  async function saveCustomer(v: CustomerFormValues) {
+  async function saveCustomer(v: EditValues) {
     const payload = toCustomerPayload(v, true);
-    if (!v.residenceType) delete payload.residenceType;
-    const ok = await act(() => api(`/api/inquiries/${id}`, { method: "PATCH", json: { customer: payload } }), "Customer updated");
+    const json: Record<string, unknown> = { customer: payload };
+    if (v.loanRequirement?.trim()) json.loanRequirement = v.loanRequirement.replace(/,/g, "");
+    if (v.monthlySalary?.trim()) json.monthlySalary = v.monthlySalary.replace(/,/g, "");
+    const ok = await act(() => api(`/api/inquiries/${id}`, { method: "PATCH", json }), "Inquiry updated");
     if (ok) { setModal(null); reloadAll(); }
   }
+
+  async function saveKyc() {
+    const pan = kyc.pan.trim().toUpperCase();
+    if (pan && !PAN_REGEX.test(pan)) { setKycErr("Invalid PAN format (e.g. ABCDE1234F)"); return; }
+    setKycErr("");
+    setKycBusy(true);
+    const body: Record<string, string> = { officeAddress: kyc.officeAddress.trim() };
+    if (pan) body.pan = pan;
+    if (kyc.residenceType) body.residenceType = kyc.residenceType;
+    const ok = await act(() => api(`/api/inquiries/${id}/kyc`, { method: "PATCH", json: body }), "KYC details updated");
+    setKycBusy(false);
+    if (ok) { setModal(null); reloadAll(); }
+  }
+  const canEditKyc = (perms.edit || perms.docUpload) && !inq.archived;
 
   return (
     <div className="space-y-4">
@@ -91,14 +117,14 @@ export function InquiryDetail({ id, perms }: { id: string; perms: Perms }) {
           <Link href="/inquiries" className="mb-2 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-900"><ArrowLeft className="h-4 w-4" /> Inquiries</Link>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{c?.name ?? inq.customerName}</h1>
-            <StatusBadge status={inq.status} />
+            <InquiryStatusBadge status={inq.status} rejected={inq.rejected} reason={inq.rejection?.reason} showReason />
             {inq.archived && <StatusBadge status="Archived" />}
           </div>
           <p className="mt-1 text-sm text-slate-500">{inq.inquiryNo} · Created {fmtDate(inq.createdDate)} · Last updated {fmtDateTime(inq.updatedAt)}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {perms.edit && <Button variant="secondary" onClick={() => setModal("edit")}><Pencil className="h-4 w-4" /> Edit</Button>}
-          {perms.appEdit && !inq.archived && <Button onClick={() => { setStatusSel(inq.status); setStatusRemarks(""); setModal("status"); }}>Update status</Button>}
+          {perms.appEdit && !inq.archived && !inq.rejected && <Button onClick={() => { setStatusSel(inq.status); setStatusRemarks(""); setModal("status"); }}>Update status</Button>}
           {perms.archive && (
             <Button variant="secondary" onClick={async () => {
               if (!confirm(inq.archived ? "Restore this inquiry?" : "Archive this inquiry? It will be hidden from lists.")) return;
@@ -115,13 +141,21 @@ export function InquiryDetail({ id, perms }: { id: string; perms: Perms }) {
           <CardBody className="grid gap-x-6 sm:grid-cols-2">
             <Row icon={Mail} label="Email">{c?.email}</Row>
             <Row icon={Phone} label="Contact number">{c?.phone}</Row>
-            <Row icon={IdCard} label="PAN">{c?.pan ?? c?.panMasked}</Row>
+            <Row icon={Banknote} label="Loan requirement">{inq.loanRequirementMinor ? formatMinor(inq.loanRequirementMinor) : "—"}</Row>
+            <Row icon={Wallet} label="Monthly salary">{inq.monthlySalaryMinor ? formatMinor(inq.monthlySalaryMinor) : "—"}</Row>
             <Row icon={CalendarDays} label="Salary date">{c?.salaryDate ? `Day ${c.salaryDate} of month` : "—"}</Row>
-            <Row icon={MapPin} label="Residential address">{c?.address}{c?.residenceType && <span className="text-slate-500"> ({c.residenceType})</span>}</Row>
-            <Row icon={Briefcase} label="Office address">{c?.officeAddress || "—"}</Row>
+            <Row icon={MapPin} label="Residential address">{c?.address}</Row>
           </CardBody>
         </Card>
         <div className="space-y-4">
+          <Card>
+            <CardHeader title="KYC details" description="PAN, office address, residence type" action={canEditKyc ? <Button size="sm" variant="secondary" aria-label="Edit KYC details" onClick={() => { setKyc({ pan: "", officeAddress: c?.officeAddress ?? "", residenceType: c?.residenceType ?? "" }); setKycErr(""); setModal("kyc"); }}><ShieldCheck className="h-3.5 w-3.5" /> Edit</Button> : undefined} />
+            <CardBody className="grid gap-x-6">
+              <Row icon={IdCard} label="PAN">{c?.pan ?? c?.panMasked ?? "—"}</Row>
+              <Row icon={Briefcase} label="Office address">{c?.officeAddress || "—"}</Row>
+              <Row icon={MapPin} label="Residence type">{c?.residenceType ?? "—"}</Row>
+            </CardBody>
+          </Card>
           <Card>
             <CardHeader title="Agent information" action={perms.assign && !inq.archived ? <Button size="sm" variant="secondary" onClick={() => { setAgentSel(inq.assignedAgentId ?? ""); setModal("assign"); }}><UserCog className="h-3.5 w-3.5" /> {inq.assignedAgentId ? "Reassign" : "Assign"}</Button> : undefined} />
             <CardBody>
@@ -164,6 +198,8 @@ export function InquiryDetail({ id, perms }: { id: string; perms: Perms }) {
         </Card>
       )}
 
+      <InquiryExtras inquiryId={id} xperms={xperms} archived={inq.archived} />
+
       <Card>
         <CardHeader title="Activity history" />
         {perms.edit && (
@@ -188,9 +224,29 @@ export function InquiryDetail({ id, perms }: { id: string; perms: Perms }) {
         </ol>
       </Card>
 
-      <Modal open={modal === "edit"} onOpenChange={(o) => !o && setModal(null)} title="Edit customer" wide>
+      <Modal open={modal === "kyc"} onOpenChange={(o) => !o && setModal(null)} title="KYC details" description="Used by document verification and the defaulters search">
+        <div className="space-y-4">
+          <Field label="PAN" error={kycErr} hint={c?.hasPan ? `On file: ${c.panMasked}. Leave blank to keep.` : "10 characters, e.g. ABCDE1234F"}>
+            <Input maxLength={10} className="uppercase" value={kyc.pan} onChange={(e) => setKyc({ ...kyc, pan: e.target.value })} />
+          </Field>
+          <Field label="Office address"><Textarea rows={2} value={kyc.officeAddress} onChange={(e) => setKyc({ ...kyc, officeAddress: e.target.value })} /></Field>
+          <Field label="Residence type" hint="Decides electricity bill vs rent agreement">
+            <Select value={kyc.residenceType} onChange={(e) => setKyc({ ...kyc, residenceType: e.target.value })}><option value="">Not set</option><option value="Owned">Owned</option><option value="Rented">Rented</option></Select>
+          </Field>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button>
+            <Button loading={kycBusy} onClick={saveKyc}>Save KYC details</Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={modal === "edit"} onOpenChange={(o) => !o && setModal(null)} title="Edit inquiry" wide>
         <form onSubmit={handleSubmit(saveCustomer)} noValidate className="space-y-4">
-          <CustomerFields register={register} errors={errors} panPlaceholder={c?.hasPan ? `${c.panMasked} (leave blank to keep)` : undefined} />
+          <CustomerFields register={register as never} errors={errors as never} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Loan requirement (₹)" error={errors.loanRequirement?.message}><Input inputMode="decimal" {...register("loanRequirement")} /></Field>
+            <Field label="Monthly salary (₹)" error={errors.monthlySalary?.message}><Input inputMode="decimal" {...register("monthlySalary")} /></Field>
+          </div>
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><Button type="button" variant="secondary" onClick={() => setModal(null)}>Cancel</Button><Button type="submit" loading={isSubmitting}>Save changes</Button></div>
         </form>
       </Modal>

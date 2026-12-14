@@ -1,12 +1,15 @@
 import "server-only";
 import { db, COL, nowIso } from "./base";
-import { ALL_PERMISSIONS, DEFAULT_AGENT_PERMISSIONS, EMI_PLATFORM_DEFAULTS, PAYMENT_MODE_DEFAULTS, PERMISSION_CATALOG } from "@/lib/constants";
+import { ALL_PERMISSIONS, CALL_FEEDBACK_DEFAULTS, CALL_STATUS_DEFAULTS, DEFAULT_AGENT_PERMISSIONS, EMI_PLATFORM_DEFAULTS, PAYMENT_MODE_DEFAULTS, PERMISSION_CATALOG, REJECTION_REASON_DEFAULTS } from "@/lib/constants";
 import { DEFAULT_TZ } from "@/lib/dates";
 
 export type Settings = {
   companyName: string;
   paymentPlatforms: string[];
   paymentModes: string[];
+  callStatuses: string[];
+  callFeedback: string[];
+  rejectionReasons: string[];
   reminderDaysBefore: number;
   feeReminderDays: number;
   timezone: string;
@@ -16,6 +19,9 @@ export const DEFAULT_SETTINGS: Settings = {
   companyName: "LoanDesk CRM",
   paymentPlatforms: EMI_PLATFORM_DEFAULTS,
   paymentModes: PAYMENT_MODE_DEFAULTS,
+  callStatuses: CALL_STATUS_DEFAULTS,
+  callFeedback: CALL_FEEDBACK_DEFAULTS,
+  rejectionReasons: REJECTION_REASON_DEFAULTS,
   reminderDaysBefore: 3,
   feeReminderDays: 7,
   timezone: DEFAULT_TZ,
