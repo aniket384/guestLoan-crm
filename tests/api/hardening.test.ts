@@ -469,3 +469,12 @@ describe("document upload limit for Cloud Run (10 MB, no 4.5 MB platform cap)", 
     expect(dl.status).toBe(200);
   }, 120_000);
 });
+
+describe("permissions policy", () => {
+  it("allows geolocation for the app's own origin (field visit GPS) but not microphone", async () => {
+    const r = await fetch(`${process.env.API_BASE ?? "http://127.0.0.1:3100"}/login`);
+    const pp = r.headers.get("permissions-policy") ?? "";
+    expect(pp).toContain("geolocation=(self)");
+    expect(pp).toContain("microphone=()");
+  });
+});

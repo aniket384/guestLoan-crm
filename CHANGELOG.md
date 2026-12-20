@@ -19,3 +19,4 @@
 - `POST /api/emis` continues numbering after existing EMIs, rejects a duplicate installment number (409), and refuses manual EMIs on an inquiry with an active loan (409). EMI rows on the inquiry page show the loan number.
 - Inquiry EMI rows and the loan schedule now show the collection status (Paid / Overdue / New PTP / Part paid / Due today / Upcoming). Previously an overdue, partly paid EMI showed only "Overdue".
 - Added browser tests (`e2e/ui-flows.spec.ts`): add EMI, part payment + admin verification, promise to pay, call log, bank account + cheque, reject/reopen, loan extension request, loan label filter, 390px overflow check.
+- Fix: field-visit GPS capture was blocked by the `Permissions-Policy: geolocation=()` header. It is now `geolocation=(self)` (and `camera=(self)`); microphone stays disabled.
