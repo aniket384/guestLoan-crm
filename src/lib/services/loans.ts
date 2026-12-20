@@ -1,4 +1,5 @@
 import "server-only";
+import { loanLabel } from "@/lib/loan-label";
 import { audit, db, COL, nowIso, plain } from "./base";
 import { pageOf, scanAll } from "./paging";
 import { getSettings } from "./settings";
@@ -56,7 +57,7 @@ export async function createLoan(actor: SessionUser, input: z.infer<typeof loanC
       assignedAgentId: inq.assignedAgentId, assignedAgentName: inq.assignedAgentName,
       loanAmountMinor: input.loanAmount, disbursedAmountMinor: input.disbursedAmount, disbursementDate: input.disbursementDate,
       processingFeeMinor: input.processingFee, annualRatePct: input.annualRatePct, tenureMonths: input.tenureMonths,
-      emiAmountMinor: rows[0].amountMinor, firstEmiDate: input.firstEmiDate, scheduleVersion: 1, status: "ACTIVE",
+      emiAmountMinor: rows[0].amountMinor, firstEmiDate: input.firstEmiDate, scheduleVersion: 1, status: "ACTIVE", loanType: inq.caseStatus === "RELOAN" || !existing.empty ? "RELOAN" : "FRESH",
       createdBy: actor.uid, createdAt: now, updatedAt: now,
     };
     tx.set(loanRef, loan);
@@ -95,11 +96,17 @@ export async function scopedLoans(actor: SessionUser, filter: { inquiryId?: stri
   return { loans, incomplete: mine.incomplete };
 }
 
+function matchesStatus(l: LoanDoc, s: string) {
+  if (s === "ACTIVE" || s === "CLOSED") return l.status === s;
+  const label = loanLabel(l);
+  return (s === "FRESH" && label === "Fresh") || (s === "RELOAN" && label === "Reloan") || (s === "EXTEND" && label === "Extend");
+}
+
 export async function listLoans(actor: SessionUser, f: { q?: string; status?: string; inquiryId?: string; limit: number; offset: number }) {
   const { loans, incomplete } = await scopedLoans(actor, { inquiryId: f.inquiryId });
   const term = f.q?.trim().toLowerCase();
   const all = loans
-    .filter((l) => (!f.status || l.status === f.status) && (!term || l.loanNo.toLowerCase().includes(term) || l.customerName.toLowerCase().includes(term)))
+    .filter((l) => (!f.status || matchesStatus(l, f.status)) && (!term || l.loanNo.toLowerCase().includes(term) || l.customerName.toLowerCase().includes(term)))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const page = pageOf(all, f, incomplete);
   let eligible: { eligible: boolean; reason: string } | undefined;

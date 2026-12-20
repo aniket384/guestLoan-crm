@@ -1,4 +1,5 @@
 "use client";
+import { loanLabel, LOAN_LABEL_TONE } from "@/lib/loan-label";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -35,7 +36,7 @@ export function LoanCard({ inquiryId, xperms, archived }: { inquiryId: string; x
       {active ? (
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
           <div className="min-w-0 text-sm">
-            <p className="font-medium text-slate-900">{active.loanNo} <Badge tone={active.status === "ACTIVE" ? "green" : "neutral"}>{active.status}</Badge></p>
+            <p className="font-medium text-slate-900">{active.loanNo} <Badge tone={LOAN_LABEL_TONE[loanLabel(active)]}>{loanLabel(active)}</Badge></p>
             <p className="text-xs text-slate-500">{formatMinor(active.loanAmountMinor)} · EMI {formatMinor(active.emiAmountMinor)} × {active.tenureMonths} · disbursed {fmtDate(active.disbursementDate)}</p>
           </div>
           <Link href={`/loans/${active.id}`} className="text-sm font-medium text-indigo-700 hover:underline">View loan &amp; EMI schedule</Link>

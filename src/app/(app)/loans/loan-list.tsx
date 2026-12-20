@@ -1,4 +1,5 @@
 "use client";
+import { loanLabel, LOAN_LABEL_TONE } from "@/lib/loan-label";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -31,7 +32,7 @@ export function LoanList({ canApprove }: { canApprove: boolean }) {
     { header: "Rate", cell: ({ row }) => `${row.original.annualRatePct}% flat` },
     { header: "Disbursed", cell: ({ row }) => fmtDate(row.original.disbursementDate) },
     { header: "Agent", cell: ({ row }) => row.original.assignedAgentName ?? "—" },
-    { header: "Status", cell: ({ row }) => <Badge tone={row.original.status === "ACTIVE" ? "green" : "neutral"}>{row.original.status}</Badge> },
+    { header: "Status", cell: ({ row }) => <Badge tone={LOAN_LABEL_TONE[loanLabel(row.original)]}>{loanLabel(row.original)}</Badge> },
   ], []);
 
   return (
@@ -52,12 +53,12 @@ export function LoanList({ canApprove }: { canApprove: boolean }) {
       <Card>
         <div className="grid gap-3 border-b border-slate-100 p-3 sm:grid-cols-3 sm:p-4">
           <Input aria-label="Search" placeholder="Search loan number or customer" value={q} onChange={(e) => setQ(e.target.value)} />
-          <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All statuses</option><option value="ACTIVE">Active</option><option value="CLOSED">Closed</option></Select>
+          <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All statuses</option><option value="FRESH">Fresh</option><option value="RELOAN">Reloan</option><option value="EXTEND">Extend</option><option value="CLOSED">Close</option></Select>
         </div>
         {error && <p role="alert" className="px-4 py-3 text-sm text-red-600">{error}</p>}
         <DataTable data={data?.items ?? []} columns={columns} loading={loading} emptyTitle="No loans yet" card={(l) => (
           <div>
-            <div className="flex items-start justify-between gap-2"><Link href={`/loans/${l.id}`} className="font-medium text-indigo-700">{l.loanNo}</Link><Badge tone={l.status === "ACTIVE" ? "green" : "neutral"}>{l.status}</Badge></div>
+            <div className="flex items-start justify-between gap-2"><Link href={`/loans/${l.id}`} className="font-medium text-indigo-700">{l.loanNo}</Link><Badge tone={LOAN_LABEL_TONE[loanLabel(l)]}>{loanLabel(l)}</Badge></div>
             <p className="text-sm text-slate-900">{l.customerName}</p>
             <p className="text-xs text-slate-500">{formatMinor(l.loanAmountMinor)} · EMI {formatMinor(l.emiAmountMinor)} × {l.tenureMonths} · {l.assignedAgentName ?? "Unassigned"}</p>
           </div>

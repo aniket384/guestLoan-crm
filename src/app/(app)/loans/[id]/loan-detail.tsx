@@ -1,4 +1,5 @@
 "use client";
+import { loanLabel, LOAN_LABEL_TONE } from "@/lib/loan-label";
 import { Fragment, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronRight, CalendarClock, Coins, Wallet, AlertTriangle, Landmark, Banknote, ListChecks } from "lucide-react";
@@ -82,7 +83,7 @@ export function LoanDetail({ id, userId, perms }: { id: string; userId: string; 
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">{loan.loanNo} <Badge tone={loan.status === "ACTIVE" ? "green" : "neutral"}>{loan.status}</Badge></h1>
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">{loan.loanNo} <Badge tone={LOAN_LABEL_TONE[loanLabel(loan)]}>{loanLabel(loan)}</Badge></h1>
           <p className="mt-1 text-sm text-slate-500">{loan.customerName} · <Link className="text-indigo-700 hover:underline" href={`/inquiries/${loan.inquiryId}`}>{data.inquiry.inquiryNo}</Link> · schedule v{loan.scheduleVersion}</p>
         </div>
       </div>

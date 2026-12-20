@@ -6,7 +6,7 @@ import { loanCreateSchema } from "@/lib/validators/loans";
 
 export const GET = handle(async (req: Request) => {
   const u = await requireApiUser("loans.view");
-  const p = parse(z.object({ q: z.string().max(100).optional(), status: z.enum(["ACTIVE", "CLOSED"]).optional(), inquiryId: z.string().max(60).optional(), ...pageParams(100) }), Object.fromEntries(new URL(req.url).searchParams));
+  const p = parse(z.object({ q: z.string().max(100).optional(), status: z.enum(["ACTIVE", "CLOSED", "FRESH", "RELOAN", "EXTEND"]).optional(), inquiryId: z.string().max(60).optional(), ...pageParams(100) }), Object.fromEntries(new URL(req.url).searchParams));
   return listLoans(u, p);
 });
 export const POST = handle(async (req: Request) => {

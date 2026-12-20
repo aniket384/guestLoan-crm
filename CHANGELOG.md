@@ -13,3 +13,7 @@
 - Payments no longer change the EMI balance until verified.
 ### Notes
 - Existing data needs no migration. Documents without a verification status count as verified; inquiries without a case status read as FRESH.
+
+## Loan labels and EMI create guards
+- Loans now show Fresh / Reloan / Extend / Close instead of Active / Closed (list, loan card, loan page, filter). `loanType` (FRESH/RELOAN) is stored on new loans; Extend = schedule revised by an extension.
+- `POST /api/emis` continues numbering after existing EMIs, rejects a duplicate installment number (409), and refuses manual EMIs on an inquiry with an active loan (409). EMI rows on the inquiry page show the loan number.

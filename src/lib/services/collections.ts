@@ -88,7 +88,14 @@ async function emiAccess(actor: SessionUser, e: Pick<EmiDoc, "assignedAgentId">)
 export async function createEmis(actor: SessionUser, input: { inquiryId: string; dueDate: string; amountMinor: number; count: number; installmentNo?: number }) {
   const inq = await getInquiryRaw(actor, input.inquiryId);
   if (inq.archived) throw badRequest("Inquiry is archived");
-  const start = input.installmentNo ?? 1;
+  const [loanSnap, emiSnap] = await Promise.all([
+    db().collection(COL.loans).where("inquiryId", "==", inq.id).get(),
+    db().collection(COL.emiRecords).where("inquiryId", "==", inq.id).get(),
+  ]);
+  if (loanSnap.docs.some((d) => d.data().status === "ACTIVE")) throw new ApiError(409, "This inquiry has an active loan. Its EMI schedule is managed from the loan page; use a loan extension to change it.");
+  const used = new Set(emiSnap.docs.map((d) => d.data()).filter((e) => !e.superseded).map((e) => e.installmentNo as number));
+  const start = input.installmentNo ?? (used.size ? Math.max(...used) + 1 : 1);
+  for (let i = 0; i < input.count; i++) if (used.has(start + i)) throw new ApiError(409, `EMI #${start + i} already exists for this inquiry`);
   const now = nowIso();
   const b = db().batch();
   const ids: string[] = [];
