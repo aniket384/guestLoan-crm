@@ -190,7 +190,7 @@ export function InquiryDetail({ id, perms, xperms }: { id: string; perms: Perms;
               {emis.data.items.map((e) => (
                 <li key={e.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
                   <div className="min-w-0"><p className="text-sm font-medium text-slate-900">{e.loanNo ? `${e.loanNo} · ` : ""}EMI #{e.installmentNo} · {formatMinor(e.amountMinor)}</p><p className="text-xs text-slate-500">Due {fmtDate(e.dueDate)} · Paid {formatMinor(e.paidMinor)}{e.overdueDays ? ` · ${e.overdueDays} days overdue` : ""}</p></div>
-                  <div className="flex items-center gap-2"><StatusBadge status={e.displayStatus} />{perms.recordPayment && e.open && <Button size="sm" variant="success" onClick={() => setPay(e)}>Record payment</Button>}</div>
+                  <div className="flex items-center gap-2"><StatusBadge status={e.collectionStatus} />{perms.recordPayment && e.open && <Button size="sm" variant="success" onClick={() => setPay(e)}>Record payment</Button>}</div>
                 </li>
               ))}
             </ul>

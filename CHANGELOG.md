@@ -17,3 +17,5 @@
 ## Loan labels and EMI create guards
 - Loans now show Fresh / Reloan / Extend / Close instead of Active / Closed (list, loan card, loan page, filter). `loanType` (FRESH/RELOAN) is stored on new loans; Extend = schedule revised by an extension.
 - `POST /api/emis` continues numbering after existing EMIs, rejects a duplicate installment number (409), and refuses manual EMIs on an inquiry with an active loan (409). EMI rows on the inquiry page show the loan number.
+- Inquiry EMI rows and the loan schedule now show the collection status (Paid / Overdue / New PTP / Part paid / Due today / Upcoming). Previously an overdue, partly paid EMI showed only "Overdue".
+- Added browser tests (`e2e/ui-flows.spec.ts`): add EMI, part payment + admin verification, promise to pay, call log, bank account + cheque, reject/reopen, loan extension request, loan label filter, 390px overflow check.

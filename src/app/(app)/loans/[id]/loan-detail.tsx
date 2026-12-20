@@ -41,7 +41,7 @@ function ScheduleTable({ rows, readOnly }: { rows: ScheduleLine[]; readOnly?: bo
                 <Td>{r.interestMinor === undefined ? "—" : formatMinor(r.interestMinor)}</Td>
                 <Td>{formatMinor(r.paidMinor)}</Td>
                 <Td>{readOnly ? formatMinor(r.amountMinor - r.paidMinor) : formatMinor(r.outstandingMinor)}</Td>
-                <Td><StatusBadge status={r.displayStatus} /></Td>
+                <Td><StatusBadge status={r.collectionStatus} /></Td>
                 <Td>
                   <Button size="sm" variant="ghost" aria-expanded={open.has(r.id)} aria-label={`Payment history for installment ${r.installmentNo}`} onClick={() => toggle(r.id)}>
                     {open.has(r.id) ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}{r.payments.length}
