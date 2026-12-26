@@ -1,9 +1,11 @@
 import "server-only";
 import { loanLabel } from "@/lib/loan-label";
+import { foreclosureQuote } from "@/lib/loan-rules";
 import { audit, db, COL, nowIso, plain } from "./base";
 import { pageOf, scanAll } from "./paging";
 import { getSettings } from "./settings";
-import { addMonths, decorate, type EmiView } from "./collections";
+import { addMonths, decorate, withLateFee, type EmiView } from "./collections";
+import { unpaidPrincipalMinor } from "@/lib/loan-calc";
 import { getInquiryRaw } from "./inquiries";
 import { todayStr } from "@/lib/dates";
 import { ApiError, badRequest, notFound } from "@/lib/auth/guard";
@@ -119,7 +121,7 @@ export async function listLoans(actor: SessionUser, f: { q?: string; status?: st
 }
 
 export type PaymentLine = Pick<CollectionDoc, "id" | "amountMinor" | "collectedDate" | "transactionId" | "platform" | "paymentMode" | "enteredByName" | "remarks" | "createdAt"> & { verificationStatus: string };
-export type ScheduleLine = EmiView & { payments: PaymentLine[] };
+export type ScheduleLine = EmiView & { lateFeeMinor?: number; payments: PaymentLine[] };
 
 export type LoanSummary = {
   totalLoanAmountMinor: number; totalDisbursedMinor: number; totalEmiAmountMinor: number; totalVerifiedCollectedMinor: number;
@@ -169,7 +171,7 @@ export async function getLoanDetail(actor: SessionUser, id: string) {
     byEmi.set(c.emiId, [...(byEmi.get(c.emiId) ?? []), line]);
   }
   const lines: ScheduleLine[] = rows
-    .map((r) => ({ ...decorate(r, today), payments: (byEmi.get(r.id) ?? []).sort((a, b) => a.createdAt.localeCompare(b.createdAt)) }))
+    .map((r) => ({ ...withLateFee(decorate(r, today), settings.loanRules), payments: (byEmi.get(r.id) ?? []).sort((a, b) => a.createdAt.localeCompare(b.createdAt)) }))
     .sort((a, b) => (a.scheduleVersion ?? 1) - (b.scheduleVersion ?? 1) || a.installmentNo - b.installmentNo);
   const schedule = lines.filter((l) => !l.superseded).sort((a, b) => a.installmentNo - b.installmentNo || (a.scheduleVersion ?? 1) - (b.scheduleVersion ?? 1));
   const previousVersions = [...new Set(lines.filter((l) => l.superseded).map((l) => l.scheduleVersion ?? 1))].sort((a, b) => a - b)
@@ -181,7 +183,16 @@ export async function getLoanDetail(actor: SessionUser, id: string) {
   return {
     loan: { ...loan, assignedAgentId: inq.assignedAgentId, assignedAgentName: inq.assignedAgentName },
     inquiry: { id: inq.id, inquiryNo: inq.inquiryNo, status: inq.status },
-    summary: summarize(loan, rows, today),
+    summary: { ...summarize(loan, rows, today), lateFeesMinor: lines.reduce((s, l) => s + (l.lateFeeMinor ?? 0), 0) },
+    foreclosure: loan.status === "ACTIVE" ? (() => {
+      const unpaid = rows.filter((r) => !r.superseded && r.open);
+      return foreclosureQuote(
+        settings.loanRules,
+        unpaid.reduce((s, r) => s + unpaidPrincipalMinor(r), 0),
+        unpaid.reduce((s, r) => s + (r.amountMinor - r.paidMinor), 0),
+        lines.reduce((s, l) => s + (l.lateFeeMinor ?? 0), 0),
+      );
+    })() : null,
     schedule,
     /** First three installments of the current schedule, as called out in the brief (derived, never hardcoded rows). */
     firstThree: schedule.slice(0, 3).map((s) => ({ installmentNo: s.installmentNo, dueDate: s.dueDate, amountMinor: s.amountMinor, status: s.displayStatus })),

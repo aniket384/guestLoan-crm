@@ -3,6 +3,7 @@ import { audit, db, COL, nowIso, plain } from "./base";
 import { scanAll } from "./paging";
 import { getSettings } from "./settings";
 import { addMonths } from "./collections";
+import { feeMinor } from "@/lib/loan-rules";
 import { getLoanRaw, loanEmiRows, OPEN_EXTENSION_STATUSES, scopedLoans } from "./loans";
 import { todayStr } from "@/lib/dates";
 import { ApiError, badRequest, forbidden, notFound } from "@/lib/auth/guard";
@@ -166,7 +167,10 @@ export async function approveExtension(actor: SessionUser, id: string, input: { 
     if (m > MAX_TENURE_MONTHS) throw badRequest(`Revised remaining tenure cannot exceed ${MAX_TENURE_MONTHS} installments`);
     if (input.approvedEmi * m < ctx.outstandingMinor) throw badRequest("Approved EMI × revised installments is lower than the outstanding amount; nothing may be written off");
     const ref0 = extensionReference(ctx.outstandingPrincipalMinor, loan.annualRatePct, m);
+    const rules = (await getSettings()).loanRules;
+    const extensionFeeMinor = feeMinor(rules.extensionFee.mode, rules.extensionFee.value, ctx.outstandingMinor);
     tx.update(ref, {
+      extensionFeeMinor,
       status: "APPROVED", approvedExtraMonths: input.approvedExtraMonths, approvedEmiMinor: input.approvedEmi, approvedBy: actor.uid, approvedByName: actor.name,
       approvedAt: nowIso(), approvalRemarks: input.remarks, rejectionReason: null,
       reference: { ...ref0, differsFromReference: input.approvedEmi !== ref0.referenceEmiMinor }, updatedAt: nowIso(),

@@ -194,7 +194,7 @@ export type ExtensionDoc = {
   originalLoanAmountMinor: number; originalStartDate: string; originalEndDate: string; outstandingMinor: number;
   existingEmiMinor: number; existingTenureMonths: number; requestedExtraMonths: number; proposedEmiMinor: number; reason: string;
   requestedBy: string; requestedByName: string; requestedAt: string;
-  approvedExtraMonths?: number | null; approvedEmiMinor?: number | null; approvedBy?: string | null; approvedByName?: string | null; approvedAt?: string | null;
+  extensionFeeMinor?: number | null; approvedExtraMonths?: number | null; approvedEmiMinor?: number | null; approvedBy?: string | null; approvedByName?: string | null; approvedAt?: string | null;
   approvalRemarks?: string | null; rejectionReason?: string | null; implementedAt?: string | null; implementedBy?: string | null; effectiveDate?: string | null;
   fromScheduleVersion?: number | null; toScheduleVersion?: number | null; createdAt: string; updatedAt: string;
 };

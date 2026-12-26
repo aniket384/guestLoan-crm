@@ -118,7 +118,7 @@ function ExtensionDialog({ id, userId, perms, onClose, onChanged }: { id: string
             <Row k="Original loan amount" v={formatMinor(e.originalLoanAmountMinor)} /><Row k="Loan start" v={fmtDate(e.originalStartDate)} /><Row k="Original end" v={fmtDate(e.originalEndDate)} />
             <Row k="Outstanding at request" v={formatMinor(e.outstandingMinor)} /><Row k="Existing EMI" v={formatMinor(e.existingEmiMinor)} /><Row k="Existing tenure" v={`${e.existingTenureMonths} months`} />
             <Row k="Requested extension" v={`+${e.requestedExtraMonths} months`} /><Row k="Proposed EMI" v={formatMinor(e.proposedEmiMinor)} /><Row k="Reason" v={e.reason} />
-            {e.approvedEmiMinor != null && <><Row k="Approved extension" v={`+${e.approvedExtraMonths} months`} /><Row k="Approved EMI" v={formatMinor(e.approvedEmiMinor)} /><Row k="Approved by" v={`${e.approvedByName ?? "—"} · ${e.approvedAt ? fmtDate(e.approvedAt.slice(0, 10)) : ""}`} /></>}
+            {e.approvedEmiMinor != null && <><Row k="Approved extension" v={`+${e.approvedExtraMonths} months`} /><Row k="Approved EMI" v={formatMinor(e.approvedEmiMinor)} />{!!e.extensionFeeMinor && <Row k="Extension fee" v={formatMinor(e.extensionFeeMinor)} />}<Row k="Approved by" v={`${e.approvedByName ?? "—"} · ${e.approvedAt ? fmtDate(e.approvedAt.slice(0, 10)) : ""}`} /></>}
             {e.approvalRemarks && <Row k="Approval remarks" v={e.approvalRemarks} />}
             {e.status === "REJECTED" && <Row k="Rejection reason" v={e.rejectionReason ?? "—"} />}
             {e.cancelReason && <Row k="Cancel reason" v={e.cancelReason} />}

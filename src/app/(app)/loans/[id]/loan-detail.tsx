@@ -95,8 +95,24 @@ export function LoanDetail({ id, userId, perms }: { id: string; userId: string; 
         <StatCard label="Verified collected" value={formatMinor(s.totalVerifiedCollectedMinor)} icon={Wallet} tone="green" />
         <StatCard label="Remaining outstanding" value={formatMinor(s.remainingOutstandingMinor)} icon={Coins} tone="orange" />
         <StatCard label="Overdue amount" value={formatMinor(s.overdueAmountMinor)} icon={AlertTriangle} tone={s.overdueAmountMinor ? "red" : "green"} />
+        {s.lateFeesMinor > 0 && <StatCard label="Late fees accrued" value={formatMinor(s.lateFeesMinor)} icon={AlertTriangle} tone="red" sub="Quote only; not added to EMI balance" />}
         <StatCard label="Next EMI date" value={fmtDate(s.nextEmiDate)} icon={CalendarClock} tone="indigo" />
       </div>
+
+      {data.foreclosure && (
+        <Card>
+          <CardHeader title="Foreclosure quote" description="Amount to close this loan today (rules set in Settings)" />
+          <CardBody>
+            <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
+              <Field label="Outstanding principal" value={formatMinor(data.foreclosure.outstandingPrincipalMinor)} />
+              <Field label="Late fees accrued" value={formatMinor(data.foreclosure.lateFeesMinor)} />
+              <Field label={`Foreclosure charge (${data.foreclosure.chargePct}%)`} value={formatMinor(data.foreclosure.chargeMinor)} />
+              <Field label="Payable to close" value={<b data-testid="foreclosure-payable">{formatMinor(data.foreclosure.payableMinor)}</b>} />
+            </dl>
+            <p className="mt-3 text-xs text-slate-500">Remaining EMIs without foreclosure total {formatMinor(data.foreclosure.outstandingTotalMinor)}. This is a quote; record the settlement as normal payments.</p>
+          </CardBody>
+        </Card>
+      )}
 
       <Card>
         <CardHeader title="Loan information" />

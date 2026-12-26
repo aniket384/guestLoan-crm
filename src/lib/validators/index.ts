@@ -129,6 +129,11 @@ export const settingsSchema = z.object({
   callStatuses: z.array(z.string().trim().min(1).max(60)).min(1).max(30).optional(),
   callFeedback: z.array(z.string().trim().min(1).max(120)).min(1).max(40).optional(),
   rejectionReasons: z.array(z.string().trim().min(1).max(120)).min(1).max(40).optional(),
+  loanRules: z.object({
+    lateFee: z.object({ mode: z.enum(["OFF", "FLAT", "PERCENT"]), value: z.number().min(0).max(1_000_000), graceDays: z.number().int().min(0).max(365) }).refine((x) => x.mode !== "PERCENT" || x.value <= 100, "Percent must be between 0 and 100"),
+    foreclosureChargePct: z.number().min(0).max(100),
+    extensionFee: z.object({ mode: z.enum(["OFF", "FLAT", "PERCENT"]), value: z.number().min(0).max(1_000_000) }).refine((x) => x.mode !== "PERCENT" || x.value <= 100, "Percent must be between 0 and 100"),
+  }).optional(),
   reminderDaysBefore: z.number().int().min(0).max(30),
   feeReminderDays: z.number().int().min(0).max(60),
   timezone: z.string().min(3).max(60),

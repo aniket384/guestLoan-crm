@@ -2,6 +2,7 @@ import "server-only";
 import { db, COL, nowIso } from "./base";
 import { ALL_PERMISSIONS, CALL_FEEDBACK_DEFAULTS, CALL_STATUS_DEFAULTS, DEFAULT_AGENT_PERMISSIONS, EMI_PLATFORM_DEFAULTS, PAYMENT_MODE_DEFAULTS, PERMISSION_CATALOG, REJECTION_REASON_DEFAULTS } from "@/lib/constants";
 import { DEFAULT_TZ } from "@/lib/dates";
+import { DEFAULT_LOAN_RULES, type LoanRules } from "@/lib/loan-rules";
 
 export type Settings = {
   companyName: string;
@@ -10,6 +11,7 @@ export type Settings = {
   callStatuses: string[];
   callFeedback: string[];
   rejectionReasons: string[];
+  loanRules: LoanRules;
   reminderDaysBefore: number;
   feeReminderDays: number;
   timezone: string;
@@ -22,6 +24,7 @@ export const DEFAULT_SETTINGS: Settings = {
   callStatuses: CALL_STATUS_DEFAULTS,
   callFeedback: CALL_FEEDBACK_DEFAULTS,
   rejectionReasons: REJECTION_REASON_DEFAULTS,
+  loanRules: DEFAULT_LOAN_RULES,
   reminderDaysBefore: 3,
   feeReminderDays: 7,
   timezone: DEFAULT_TZ,
@@ -29,7 +32,8 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export async function getSettings(): Promise<Settings> {
   const snap = await db().collection(COL.systemSettings).doc("general").get();
-  return { ...DEFAULT_SETTINGS, ...(snap.exists ? (snap.data() as Partial<Settings>) : {}) };
+  const merged = { ...DEFAULT_SETTINGS, ...(snap.exists ? (snap.data() as Partial<Settings>) : {}) };
+  return { ...merged, loanRules: { ...DEFAULT_LOAN_RULES, ...merged.loanRules, lateFee: { ...DEFAULT_LOAN_RULES.lateFee, ...merged.loanRules?.lateFee }, extensionFee: { ...DEFAULT_LOAN_RULES.extensionFee, ...merged.loanRules?.extensionFee } } };
 }
 
 export async function saveSettings(s: Settings) {

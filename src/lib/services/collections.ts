@@ -10,6 +10,7 @@ import type { CollectionDoc, CustomerDoc, EmiDoc } from "@/lib/types";
 import type { CollectionStatus, PaymentStatus } from "@/lib/constants";
 import { getCustomer, getInquiryRaw, addHistory, panHash } from "./inquiries";
 import { getSettings } from "./settings";
+import { lateFeeMinor, type LoanRules } from "@/lib/loan-rules";
 import { maskPan } from "@/lib/pan";
 
 /** Denormalised helpers kept on the EMI document by the payment / PTP transactions (absent on legacy records). */
@@ -51,6 +52,11 @@ export function deriveCollectionStatus(e: Pick<EmiDocExt, "open" | "superseded" 
   if (e.dueDate < today) return "OVERDUE";
   if (e.dueDate === today) return "DUE_TODAY";
   return "UPCOMING";
+}
+
+/** Adds the accrued (informational) late fee per the admin-configured rules. It never changes balance or status. */
+export function withLateFee<T extends EmiView>(e: T, rules: LoanRules): T & { lateFeeMinor: number } {
+  return { ...e, lateFeeMinor: e.superseded || !e.open ? 0 : lateFeeMinor(rules, e.outstandingMinor, e.overdueDays) };
 }
 
 export function decorate(e: EmiDocExt, today: string): EmiView {
@@ -173,7 +179,7 @@ export async function listEmis(actor: SessionUser, f: EmiFilters) {
   if (cs) query = q.startAfter(cs).limit(limit + 1);
   const res = await query.get();
   const docs = res.docs.slice(0, limit);
-  let items = docs.map((d) => decorate(plain<EmiDocExt>(d.data(), d.id), today));
+  let items = docs.map((d) => withLateFee(decorate(plain<EmiDocExt>(d.data(), d.id), today), settings.loanRules));
   if (memFilter) items = items.filter(memFilter);
   const inqIds = [...new Set(items.map((i) => i.inquiryId))];
   if (inqIds.length) {

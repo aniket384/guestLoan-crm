@@ -61,3 +61,6 @@ All routes are under `/api`, return JSON, require a session cookie, and check pe
 | PATCH | `/cheques/[id]` | bank.manage | edit details or move `status`: Held → Presented → Cleared or Returned, Held → Returned; final states only accept remarks |
 
 Agents only reach inquiries assigned to them (otherwise 404). Archived inquiries are read-only (400). There is no delete endpoint.
+
+## Loan pricing rules
+`GET/PUT /api/settings` carries `loanRules: { lateFee: { mode: OFF|FLAT|PERCENT, value, graceDays }, foreclosureChargePct, extensionFee: { mode, value } }` (PUT admin only). FLAT values are rupees. `GET /api/emis` rows include `lateFeeMinor`; `GET /api/loans/:id` includes `summary.lateFeesMinor` and `foreclosure` (active loans); approved extensions carry `extensionFeeMinor`.
