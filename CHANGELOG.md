@@ -20,3 +20,4 @@
 - Inquiry EMI rows and the loan schedule now show the collection status (Paid / Overdue / New PTP / Part paid / Due today / Upcoming). Previously an overdue, partly paid EMI showed only "Overdue".
 - Added browser tests (`e2e/ui-flows.spec.ts`): add EMI, part payment + admin verification, promise to pay, call log, bank account + cheque, reject/reopen, loan extension request, loan label filter, 390px overflow check.
 - Fix: field-visit GPS capture was blocked by the `Permissions-Policy: geolocation=()` header. It is now `geolocation=(self)` (and `camera=(self)`); microphone stays disabled.
+- Loan lifecycle: a loan now closes automatically when its last installment payment is verified (`closedAt` set, audit `loan.close`) and reopens if that payment is reversed. A closed loan can be followed by a new loan on the same customer (labelled Reloan). "Add EMI" is hidden on inquiries that have a loan, because the loan owns the schedule.

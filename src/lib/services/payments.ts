@@ -85,6 +85,13 @@ export async function verifyPayment(actor: SessionUser, id: string) {
     const now = nowIso();
     const paid = e.paidMinor + c.amountMinor;
     const closes = paid >= e.amountMinor;
+    // Loan auto-close: if this payment settles the last open installment, the loan is closed (reads before writes).
+    let closeLoanRef: FirebaseFirestore.DocumentReference | null = null;
+    if (closes && e.loanId) {
+      const rows = await tx.get(db().collection(COL.emiRecords).where("loanId", "==", e.loanId));
+      const others = rows.docs.filter((d) => d.id !== es.id).map((d) => d.data());
+      if (others.every((o) => o.superseded || !o.open)) closeLoanRef = db().collection(COL.loans).doc(e.loanId);
+    }
     tx.update(emiRef, {
       paidMinor: paid, open: !closes, pendingMinor: Math.max(0, (e.pendingMinor ?? 0) - c.amountMinor), updatedAt: now,
       ...(closes && e.activePtp ? { activePtp: null } : {}),
@@ -97,6 +104,10 @@ export async function verifyPayment(actor: SessionUser, id: string) {
       statusHistory: FieldValue.arrayUnion({ status: "VERIFIED", at: now, by: actor.uid, byName: actor.name }),
     });
     tx.set(ledger, { verificationStatus: "VERIFIED", verifiedAt: now }, { merge: true });
+    if (closeLoanRef) {
+      tx.update(closeLoanRef, { status: "CLOSED", closedAt: now, updatedAt: now });
+      await audit(actor, "loan.close", "loan", closeLoanRef.id, `Loan ${e.loanNo ?? closeLoanRef.id} closed: all installments paid`, { emiId: c.emiId }, tx);
+    }
     await audit(actor, "payment.verify", "collection", id, `Verified ${c.amountMinor / 100} for ${c.customerName} EMI #${e.installmentNo}${closes ? " (EMI fully paid)" : ""}`, { emiId: c.emiId }, tx);
   });
   return { ok: true };
@@ -135,9 +146,15 @@ export async function reversePayment(actor: SessionUser, id: string, reason: str
     if (!es.exists) throw notFound("EMI not found");
     const e = es.data() as EmiDocExt;
     if (e.superseded) throw new ApiError(409, "This installment was replaced by a loan extension and cannot be changed");
+    const loanRef = e.loanId ? db().collection(COL.loans).doc(e.loanId) : null;
+    const ls = loanRef ? await tx.get(loanRef) : null;
     const now = nowIso();
     const paid = Math.max(0, e.paidMinor - c.amountMinor);
     tx.update(emiRef, { paidMinor: paid, open: true, updatedAt: now });
+    if (loanRef && ls?.exists && ls.data()!.status === "CLOSED") {
+      tx.update(loanRef, { status: "ACTIVE", closedAt: null, updatedAt: now });
+      await audit(actor, "loan.reopen", "loan", loanRef.id, `Loan ${e.loanNo ?? loanRef.id} reopened: payment reversed`, { emiId: c.emiId }, tx);
+    }
     tx.update(ref, {
       verificationStatus: "REVERSED", status: "Reversed", reversedBy: actor.uid, reversedAt: now, reversalReason: reason,
       statusHistory: FieldValue.arrayUnion({ status: "REVERSED", at: now, by: actor.uid, byName: actor.name, reason }),

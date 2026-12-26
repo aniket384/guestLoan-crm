@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { Client } from "./helpers";
-import { BASE_PERMS, istDay, loginAdmin, makeAgent, makeInquiry, makeLoan } from "./loan-helpers";
+import { BASE_PERMS, istDay, loginAdmin, makeAgent, makeInquiry, makeLoan, pay } from "./loan-helpers";
 
 let admin: Client;
 let agent: { client: Client; uid: string };
@@ -52,5 +52,30 @@ describe("loan labels", () => {
     expect(c.status).toBe(200);
     const loan = await makeLoan(admin, inq);
     expect((await admin.get(`/api/loans/${loan.id}`)).data.loan.loanType).toBe("RELOAN");
+  });
+});
+
+describe("loan lifecycle: auto-close and reloan", () => {
+  it("closes the loan when the last installment is verified, reopens on reversal, then allows a RELOAN loan", async () => {
+    const inq = await makeInquiry(admin, agent.client, "Approved");
+    const loan = await makeLoan(admin, inq, { loanAmount: "20000", tenure: 2, rate: 12, fee: "0" });
+    const sched = (await admin.get(`/api/loans/${loan.id}`)).data.schedule as { id: string; amountMinor: number }[];
+    expect(sched).toHaveLength(2);
+    const ids: string[] = [];
+    for (const r of sched) ids.push(await pay(admin, r.id, String(r.amountMinor / 100)));
+    let l = (await admin.get(`/api/loans/${loan.id}`)).data.loan;
+    expect(l.status).toBe("CLOSED");
+    expect(l.closedAt).toBeTruthy();
+    // extension of a closed loan is refused
+    expect((await admin.post(`/api/loans/${loan.id}/extensions`, { requestedExtraMonths: 3, proposedEmi: "9000", reason: "late request" })).status).toBeGreaterThanOrEqual(400);
+    // reversing a payment reopens it
+    expect((await admin.post(`/api/payments/${ids[1]}/reverse`, { reason: "bounced payment" })).status).toBe(200);
+    l = (await admin.get(`/api/loans/${loan.id}`)).data.loan;
+    expect(l.status).toBe("ACTIVE");
+    // pay again, closes again, then a new loan for the same customer is a RELOAN
+    await pay(admin, sched[1].id, String(sched[1].amountMinor / 100));
+    expect((await admin.get(`/api/loans/${loan.id}`)).data.loan.status).toBe("CLOSED");
+    const second = await makeLoan(admin, inq, { loanAmount: "30000", tenure: 3, fee: "0" });
+    expect((await admin.get(`/api/loans/${second.id}`)).data.loan.loanType).toBe("RELOAN");
   });
 });

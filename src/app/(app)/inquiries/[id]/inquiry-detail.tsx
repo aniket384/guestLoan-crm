@@ -184,7 +184,7 @@ export function InquiryDetail({ id, perms, xperms }: { id: string; perms: Perms;
 
       {perms.colView && (
         <Card>
-          <CardHeader title="EMI schedule" description="Linked EMI records and payments" action={perms.manageEmi && !inq.archived ? <Button size="sm" onClick={() => setModal("emi")}><Plus className="h-3.5 w-3.5" /> Add EMI</Button> : undefined} />
+          <CardHeader title="EMI schedule" description="Linked EMI records and payments" action={perms.manageEmi && !inq.archived && !emis.data?.items.some((e) => e.loanId) ? <Button size="sm" onClick={() => setModal("emi")}><Plus className="h-3.5 w-3.5" /> Add EMI</Button> : undefined} />
           {!emis.data?.items.length ? <p className="px-5 py-8 text-center text-sm text-slate-500">No EMI records for this inquiry.</p> : (
             <ul className="divide-y divide-slate-100">
               {emis.data.items.map((e) => (

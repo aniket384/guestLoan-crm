@@ -161,6 +161,7 @@ export type LoanDoc = {
   firstEmiDate: string;
   scheduleVersion: number;
   loanType?: "FRESH" | "RELOAN";
+  closedAt?: string | null;
   status: "ACTIVE" | "CLOSED";
   createdBy: string;
   createdAt: string;
