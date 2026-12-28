@@ -7,6 +7,6 @@ export const GET = handle(async (_r: Request, { params }: Ctx) => ({ items: awai
 export const PATCH = handle(async (req: Request, { params }: Ctx) => {
   const u = await requireApiUser("collections.manage_emi");
   const b = await parseBody(req, emiUpdateSchema);
-  return updateEmi(u, (await params).id, { dueDate: b.dueDate, amountMinor: b.amount });
+  return updateEmi(u, (await params).id, { dueDate: b.dueDate, amountMinor: b.amount, installmentNo: b.installmentNo });
 });
 export const DELETE = handle(async (_r: Request, { params }: Ctx) => deleteEmi(await requireApiUser("collections.manage_emi"), (await params).id));

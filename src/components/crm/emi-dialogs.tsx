@@ -182,4 +182,43 @@ export function AddEmiDialog({ open, inquiryId, onClose, onDone }: { open: boole
   );
 }
 
+/** Manual EMIs with no payments (verified or pending) can be corrected or removed. Loan schedule rows are managed from the loan. */
+export const canEditEmi = (e: Pick<EmiView, "loanId" | "superseded" | "open" | "paidMinor" | "pendingAmountMinor">) =>
+  !e.loanId && !e.superseded && e.open && e.paidMinor === 0 && !e.pendingAmountMinor;
+
+export function EditEmiDialog({ emi, onClose, onDone }: { emi: EmiView | null; onClose: () => void; onDone: () => void }) {
+  return emi ? <EditEmiForm key={emi.id} emi={emi} onClose={onClose} onDone={onDone} /> : null;
+}
+function EditEmiForm({ emi, onClose, onDone }: { emi: EmiView; onClose: () => void; onDone: () => void }) {
+  const [v, setV] = useState({ dueDate: emi.dueDate, amount: minorToInput(emi.amountMinor), installmentNo: String(emi.installmentNo) });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setErr("");
+    try {
+      await api(`/api/emis/${emi.id}`, { method: "PATCH", json: { dueDate: v.dueDate, amount: v.amount, installmentNo: Number(v.installmentNo) } });
+      const { toast } = await import("@/components/ui/toast");
+      toast.success("EMI corrected");
+      onDone(); onClose();
+    } catch (x) { setErr(x instanceof Error ? x.message : "Failed"); } finally { setBusy(false); }
+  }
+  return (
+    <Modal open onOpenChange={(o) => !o && onClose()} title={`Correct EMI #${emi.installmentNo}`} description="Only EMIs with no payments can be corrected. Every change is recorded in the audit log.">
+      <form onSubmit={submit} className="space-y-4" noValidate>
+        {err && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>}
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="EMI number"><Input type="number" min={1} max={600} value={v.installmentNo} onChange={(e) => setV({ ...v, installmentNo: e.target.value })} required /></Field>
+          <Field label="Due date *"><Input type="date" value={v.dueDate} onChange={(e) => setV({ ...v, dueDate: e.target.value })} required /></Field>
+          <Field label="EMI amount (₹) *"><Input inputMode="decimal" value={v.amount} onChange={(e) => setV({ ...v, amount: e.target.value })} required /></Field>
+        </div>
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="submit" loading={busy}>Save correction</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export { act };

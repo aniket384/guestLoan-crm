@@ -121,17 +121,31 @@ export async function createEmis(actor: SessionUser, input: { inquiryId: string;
   return { ids };
 }
 
-export async function updateEmi(actor: SessionUser, id: string, patch: { dueDate?: string; amountMinor?: number }) {
+/** Manual EMIs only: a loan's schedule is owned by the loan (use a loan extension to change it). */
+export async function updateEmi(actor: SessionUser, id: string, patch: { dueDate?: string; amountMinor?: number; installmentNo?: number }) {
   const ref = db().collection(COL.emiRecords).doc(id);
+  const first = await ref.get();
+  if (!first.exists) throw notFound("EMI not found");
+  const siblings = await db().collection(COL.emiRecords).where("inquiryId", "==", (first.data() as EmiDoc).inquiryId).get();
   await db().runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (!s.exists) throw notFound("EMI not found");
-    const e = s.data() as EmiDoc;
+    const e = s.data() as EmiDocExt;
     await emiAccess(actor, e);
-    if (e.paidMinor > 0) throw new ApiError(409, "EMI with recorded payments cannot be edited");
-    tx.update(ref, { ...(patch.dueDate ? { dueDate: patch.dueDate } : {}), ...(patch.amountMinor ? { amountMinor: patch.amountMinor } : {}), updatedAt: nowIso() });
-    await audit(actor, "emi.update", "emi", id, `EMI #${e.installmentNo} updated`, patch, tx);
+    if (e.loanId) throw new ApiError(409, "This EMI belongs to a loan schedule. Use a loan extension to change it.");
+    if (e.superseded) throw new ApiError(409, "This installment was replaced and cannot be edited");
+    if (e.paidMinor > 0 || !e.open) throw new ApiError(409, "EMI with recorded payments cannot be edited");
+    if ((e.pendingMinor ?? 0) > 0) throw new ApiError(409, "This EMI has payments awaiting verification. Verify or reject them first.");
+    if (patch.installmentNo && patch.installmentNo !== e.installmentNo && siblings.docs.some((d) => d.id !== id && !d.data().superseded && d.data().installmentNo === patch.installmentNo)) {
+      throw new ApiError(409, `EMI #${patch.installmentNo} already exists for this inquiry`);
+    }
+    tx.update(ref, {
+      ...(patch.dueDate ? { dueDate: patch.dueDate } : {}), ...(patch.amountMinor ? { amountMinor: patch.amountMinor } : {}),
+      ...(patch.installmentNo ? { installmentNo: patch.installmentNo } : {}), updatedAt: nowIso(),
+    });
+    await audit(actor, "emi.update", "emi", id, `EMI #${e.installmentNo} corrected for ${e.customerName}`, { before: { dueDate: e.dueDate, amountMinor: e.amountMinor, installmentNo: e.installmentNo }, after: patch }, tx);
   });
+  await addHistory(first.data()!.inquiryId, actor, "emi", `Corrected EMI #${(first.data() as EmiDoc).installmentNo}`);
   return { ok: true };
 }
 
@@ -143,6 +157,7 @@ export async function deleteEmi(actor: SessionUser, id: string) {
   await emiAccess(actor, e);
   const pay = await db().collection(COL.collections).where("emiId", "==", id).limit(1).get();
   if (e.paidMinor > 0 || !pay.empty) throw new ApiError(409, "EMI with payment history cannot be deleted");
+  if (e.loanId) throw new ApiError(409, "This EMI belongs to a loan schedule and cannot be deleted");
   await ref.delete();
   await audit(actor, "emi.delete", "emi", id, `EMI #${e.installmentNo} deleted for ${e.customerName}`);
   return { ok: true };

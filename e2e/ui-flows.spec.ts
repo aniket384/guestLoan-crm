@@ -46,6 +46,14 @@ test("UI: add EMI, part payment, verify, promise to pay, call log", async ({ pag
   await expect(page.getByText("EMI #3 · ₹1,000.00")).toBeVisible();
   await expect(page.getByText(/EMI #1 ·/)).toHaveCount(1);
 
+  // Correct a wrongly entered EMI (#3: amount 1000 -> 1200)
+  await page.getByRole("listitem").filter({ hasText: "EMI #3" }).getByRole("button", { name: "Edit" }).click();
+  dlg = page.getByRole("dialog");
+  await dlg.getByLabel("EMI amount (₹) *").fill("1200");
+  await dlg.getByRole("button", { name: "Save correction" }).click();
+  await expect(dlg).toBeHidden();
+  await expect(page.getByText("EMI #3 · ₹1,200.00")).toBeVisible();
+
   // Part payment of ₹400 on EMI #1
   await page.getByRole("button", { name: "Record payment" }).first().click();
   dlg = page.getByRole("dialog");

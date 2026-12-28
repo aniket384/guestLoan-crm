@@ -97,7 +97,7 @@ export const emiCreateSchema = z.object({
   installmentNo: z.number().int().min(1).max(600).optional(),
   count: z.number().int().min(1).max(60).optional().default(1),
 });
-export const emiUpdateSchema = z.object({ dueDate: dateStr.optional(), amount: moneyStr.optional() });
+export const emiUpdateSchema = z.object({ dueDate: dateStr.optional(), amount: moneyStr.optional(), installmentNo: z.number().int().min(1).max(600).optional() });
 
 export const collectionSchema = z.object({
   emiId: z.string().min(1),

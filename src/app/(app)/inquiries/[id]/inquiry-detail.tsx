@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Archive, ArchiveRestore, ArrowLeft, Banknote, Mail, MapPin, Pencil, Phone, Plus, UserCog, Briefcase, CalendarDays, IdCard, ShieldCheck, Wallet } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, Banknote, Mail, MapPin, Pencil, Phone, Plus, UserCog, Briefcase, CalendarDays, IdCard, ShieldCheck, Trash2, Wallet } from "lucide-react";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/badge";
@@ -17,7 +17,7 @@ import { Input, Select, Textarea } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/states";
 import { CustomerFields, toCustomerPayload, type CustomerFormValues } from "@/components/crm/customer-fields";
 import { Checklist, type ChecklistData } from "@/components/crm/checklist";
-import { AddEmiDialog, RecordPaymentDialog } from "@/components/crm/emi-dialogs";
+import { AddEmiDialog, canEditEmi, EditEmiDialog, RecordPaymentDialog } from "@/components/crm/emi-dialogs";
 import { InquiryExtras } from "@/components/crm/inquiry-extras";
 import type { XPerms } from "@/components/crm/sections/types";
 import { useFetch } from "@/components/crm/use-fetch";
@@ -62,6 +62,7 @@ export function InquiryDetail({ id, perms, xperms }: { id: string; perms: Perms;
   const [kycErr, setKycErr] = useState("");
   const [kycBusy, setKycBusy] = useState(false);
   const [pay, setPay] = useState<EmiView | null>(null);
+  const [editEmi, setEditEmi] = useState<EmiView | null>(null);
   const [remark, setRemark] = useState("");
   const [agentSel, setAgentSel] = useState("");
   const [statusSel, setStatusSel] = useState("");
@@ -190,7 +191,7 @@ export function InquiryDetail({ id, perms, xperms }: { id: string; perms: Perms;
               {emis.data.items.map((e) => (
                 <li key={e.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
                   <div className="min-w-0"><p className="text-sm font-medium text-slate-900">{e.loanNo ? `${e.loanNo} · ` : ""}EMI #{e.installmentNo} · {formatMinor(e.amountMinor)}</p><p className="text-xs text-slate-500">Due {fmtDate(e.dueDate)} · Paid {formatMinor(e.paidMinor)}{e.overdueDays ? ` · ${e.overdueDays} days overdue` : ""}{(e as { lateFeeMinor?: number }).lateFeeMinor ? ` · Late fee ${formatMinor((e as { lateFeeMinor?: number }).lateFeeMinor!)}` : ""}</p></div>
-                  <div className="flex items-center gap-2"><StatusBadge status={e.collectionStatus} />{perms.recordPayment && e.open && <Button size="sm" variant="success" onClick={() => setPay(e)}>Record payment</Button>}</div>
+                  <div className="flex items-center gap-2"><StatusBadge status={e.collectionStatus} />{perms.manageEmi && !inq.archived && canEditEmi(e) && <><Button size="sm" variant="secondary" onClick={() => setEditEmi(e)}>Edit</Button><Button size="sm" variant="ghost" aria-label={`Delete EMI #${e.installmentNo}`} onClick={async () => { if (!confirm(`Delete EMI #${e.installmentNo}?`)) return; const ok = await act(() => api(`/api/emis/${e.id}`, { method: "DELETE" }), "EMI deleted"); if (ok) reloadAll(); }}><Trash2 className="h-4 w-4 text-red-600" /></Button></>}{perms.recordPayment && e.open && <Button size="sm" variant="success" onClick={() => setPay(e)}>Record payment</Button>}</div>
                 </li>
               ))}
             </ul>
@@ -272,6 +273,7 @@ export function InquiryDetail({ id, perms, xperms }: { id: string; perms: Perms;
         </div>
       </Modal>
 
+      <EditEmiDialog emi={editEmi} onClose={() => setEditEmi(null)} onDone={emis.reload} />
       <AddEmiDialog open={modal === "emi"} inquiryId={id} onClose={() => setModal(null)} onDone={emis.reload} />
       <RecordPaymentDialog emi={pay} onClose={() => setPay(null)} onDone={emis.reload} />
     </div>

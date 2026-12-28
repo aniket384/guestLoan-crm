@@ -12,7 +12,7 @@ import { Field } from "@/components/ui/label";
 import { StatusBadge } from "@/components/ui/badge";
 import { Empty } from "@/components/ui/states";
 import { DataTable } from "@/components/crm/data-table";
-import { PtpDialog, RecordPaymentDialog } from "@/components/crm/emi-dialogs";
+import { canEditEmi, PtpDialog, RecordPaymentDialog } from "@/components/crm/emi-dialogs";
 import { useDebounced, useFetch } from "@/components/crm/use-fetch";
 import { api, act } from "@/lib/api-client";
 import { formatMinor, minorToInput } from "@/lib/money";
@@ -85,7 +85,7 @@ function useEmiActions(perms: Perms, reload: () => void) {
       {perms.record && e.open && <Button size="sm" variant="success" onClick={() => setPay(e)}>Collect</Button>}
       {perms.ptp && e.open && <Button size="sm" variant="ghost" aria-label="Record promise to pay" title="Record promise to pay" onClick={() => setPtp(e)}><CalendarPlus className="h-4 w-4" /></Button>}
       <Button size="sm" variant="ghost" aria-label="Payment history" onClick={() => setHist(e)}><History className="h-4 w-4" /></Button>
-      {perms.manage && e.paidMinor === 0 && (
+      {perms.manage && canEditEmi(e) && (
         <>
           <Button size="sm" variant="ghost" onClick={() => { setEdit(e); setEv({ dueDate: e.dueDate, amount: minorToInput(e.amountMinor) }); }}>Edit</Button>
           <Button size="sm" variant="ghost" aria-label="Delete EMI" onClick={async () => { if (!confirm("Delete this EMI record?")) return; const ok = await act(() => api(`/api/emis/${e.id}`, { method: "DELETE" }), "EMI deleted"); if (ok) reload(); }}><Trash2 className="h-4 w-4 text-red-600" /></Button>

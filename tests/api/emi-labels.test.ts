@@ -79,3 +79,33 @@ describe("loan lifecycle: auto-close and reloan", () => {
     expect((await admin.get(`/api/loans/${second.id}`)).data.loan.loanType).toBe("RELOAN");
   });
 });
+
+describe("correcting a wrongly entered EMI", () => {
+  it("edits amount/date/number, blocks duplicates, and refuses edits once payments exist or the EMI belongs to a loan", async () => {
+    const inq = await makeInquiry(admin, agent.client, "Approved");
+    expect((await admin.post("/api/emis", { inquiryId: inq, dueDate: istDay(20), amount: "1000", count: 3 })).status).toBe(200);
+    const list = async () => (await admin.get(`/api/emis?inquiryId=${inq}&limit=50`)).data.items as { id: string; installmentNo: number; amountMinor: number; dueDate: string }[];
+    const [e1, e2] = (await list()).sort((a, b) => a.installmentNo - b.installmentNo);
+    // correct amount + date
+    expect((await admin.patch(`/api/emis/${e1.id}`, { amount: "1500", dueDate: istDay(25) })).status).toBe(200);
+    const after = (await list()).find((e) => e.id === e1.id)!;
+    expect(after.amountMinor).toBe(150000);
+    expect(after.dueDate).toBe(istDay(25));
+    // renumber to a free number OK, to a taken number 409
+    expect((await admin.patch(`/api/emis/${e1.id}`, { installmentNo: 9 })).status).toBe(200);
+    expect((await admin.patch(`/api/emis/${e1.id}`, { installmentNo: e2.installmentNo })).status).toBe(409);
+    // an EMI with a payment cannot be edited
+    await pay(admin, e2.id, "500", { verify: false });
+    const blocked = await admin.patch(`/api/emis/${e2.id}`, { amount: "2000" });
+    expect(blocked.status).toBe(409);
+    expect((await admin.del(`/api/emis/${e2.id}`)).status).toBe(409);
+    // loan schedule rows are managed by the loan
+    const loanInq = await makeInquiry(admin, agent.client, "Approved");
+    const loan = await makeLoan(admin, loanInq);
+    const row = (await admin.get(`/api/loans/${loan.id}`)).data.schedule[0];
+    expect((await admin.patch(`/api/emis/${row.id}`, { amount: "1" })).status).toBe(409);
+    expect((await admin.del(`/api/emis/${row.id}`)).status).toBe(409);
+    // an agent without manage_emi cannot edit
+    expect((await agent.client.patch(`/api/emis/${e1.id}`, { amount: "1" })).status).toBe(403);
+  });
+});
