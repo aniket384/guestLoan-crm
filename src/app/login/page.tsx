@@ -11,7 +11,7 @@ export default async function LoginPage() {
   return (
     <main className="grid min-h-dvh lg:grid-cols-2">
       <section className="relative hidden overflow-hidden bg-gradient-to-br from-indigo-950 via-indigo-900 to-slate-900 p-12 text-white lg:flex lg:flex-col lg:justify-between">
-        <div className="flex items-center gap-2.5 text-lg font-semibold"><Logo name="" compact /> LoanDesk CRM</div>
+        <div className="flex items-center gap-2.5 text-lg font-semibold"><Logo name="" compact /> Rakshitdhan Micro Finance</div>
         <div>
           <h2 className="max-w-md text-3xl font-semibold leading-tight">Every inquiry, document and collection in one place.</h2>
           <ul className="mt-8 space-y-4 text-sm text-indigo-100">
@@ -24,7 +24,7 @@ export default async function LoginPage() {
       </section>
       <section className="flex items-center justify-center px-4 py-10 sm:px-8">
         <div className="w-full max-w-sm">
-          <div className="mb-8 lg:hidden"><Logo name="LoanDesk CRM" /></div>
+          <div className="mb-8 lg:hidden"><Logo name="Rakshitdhan Micro Finance" /></div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Welcome back</h1>
           <p className="mt-1 text-sm text-slate-500">Sign in to your account to continue.</p>
           <LoginForm />

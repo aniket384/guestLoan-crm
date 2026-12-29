@@ -1,4 +1,4 @@
-# LoanDesk — Loan CRM
+# Rakshitdhan Micro Finance — Loan CRM
 
 Inquiry, document-verification, application-status and collection CRM built on
 Next.js (App Router) + Firebase (Auth, Firestore, Storage). All backend logic lives in

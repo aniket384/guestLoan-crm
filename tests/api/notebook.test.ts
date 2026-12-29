@@ -187,7 +187,8 @@ describe("Page 1 — Collection (items 1-9)", () => {
     const cronSecret = process.env.CRON_SECRET ?? "test-cron-secret";
     const base = process.env.API_BASE ?? "http://localhost:3000";
     expect((await fetch(`${base}/api/cron/notifications`, { headers: { authorization: `Bearer ${cronSecret}` } })).status).toBe(200);
-    const kinds = (await admin.get("/api/notifications")).data.items.filter((n: { title: string }) => n.title.includes(customer.name)).map((n: { kind: string }) => n.kind);
+    // the assigned agent's feed is small and stable; the shared admin feed is capped at the newest 30 and fills up as the suite grows
+    const kinds = (await agent.get("/api/notifications")).data.items.filter((n: { title: string }) => n.title.includes(customer.name)).map((n: { kind: string }) => n.kind);
     expect(kinds).toEqual(expect.arrayContaining(["overdue", "due_today", "upcoming"]));
     const mine = (await agent.get("/api/notifications")).data.items.filter((n: { title: string }) => n.title.includes(customer.name));
     expect(mine.length).toBeGreaterThanOrEqual(3); // assigned agent is notified too

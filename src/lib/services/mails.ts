@@ -7,6 +7,8 @@ import type { InquiryDoc } from "@/lib/types";
 import type { InquiryStatus } from "@/lib/constants";
 import { addHistory, getInquiryRaw } from "./inquiries";
 import type { MailKind } from "@/lib/mail-templates";
+import { canDeliver, deliverMail, senderFor } from "./mail-send";
+import { getSettings } from "./settings";
 
 export type MailInfo = { sentAt: string; subject: string; body: string; remarks: string; byName: string; count: number };
 export type MailRow = {
@@ -32,12 +34,22 @@ export async function listMailQueue(actor: SessionUser, kind: MailKind, page: { 
       mail: (a[field(kind)] as MailInfo | undefined) ?? null,
     }))
     .sort((x, y) => y.updatedAt.localeCompare(x.updatedAt));
-  return pageOf(rows, page, incomplete);
+  return { ...pageOf(rows, page, incomplete), sender: { from: senderFor(kind), canDeliver: canDeliver() && !!senderFor(kind) } };
 }
 
 export async function recordMail(actor: SessionUser, kind: MailKind, inquiryId: string, v: { subject: string; body: string; remarks: string }) {
   const inq = await getInquiryRaw(actor, inquiryId);
   if (inq.status !== "Approved" && inq.status !== "Completed") throw new ApiError(409, "Mail is available only for Approved or Completed applications");
+  const from = senderFor(kind);
+  let delivered = false;
+  if (from && canDeliver()) {
+    const company = (await getSettings()).companyName;
+    try { await deliverMail({ from, fromName: company, to: inq.customerEmail, subject: v.subject, text: v.body }); delivered = true; }
+    catch (e) {
+      console.error("mail delivery failed", e instanceof Error ? e.message : "unknown");
+      throw new ApiError(502, "The email could not be sent. Check the SMTP settings for the sender mailbox and try again.");
+    }
+  }
   const ref = db().collection(COL.applications).doc(inquiryId);
   const now = nowIso();
   await db().runTransaction(async (tx) => {
@@ -45,9 +57,9 @@ export async function recordMail(actor: SessionUser, kind: MailKind, inquiryId: 
     const prev = (s.data()?.[field(kind)] as MailInfo | undefined)?.count ?? 0;
     const info: MailInfo = { sentAt: now, subject: v.subject, body: v.body, remarks: v.remarks, byName: actor.name, count: prev + 1 };
     tx.set(ref, { [field(kind)]: info, updatedAt: now }, { merge: true });
-    tx.set(ref.collection("mails").doc(), { kind, to: inq.customerEmail, ...v, by: actor.uid, byName: actor.name, at: now });
-    await audit(actor, `${kind}Mail.record`, "application", inquiryId, `${kind === "sanction" ? "Sanction" : "Disbursement"} mail recorded for ${inq.inquiryNo}`, { to: inq.customerEmail, subject: v.subject }, tx);
+    tx.set(ref.collection("mails").doc(), { kind, from: from ?? null, delivery: delivered ? "smtp" : "manual", to: inq.customerEmail, ...v, by: actor.uid, byName: actor.name, at: now });
+    await audit(actor, `${kind}Mail.record`, "application", inquiryId, `${kind === "sanction" ? "Sanction" : "Disbursement"} mail ${delivered ? "sent" : "recorded"} for ${inq.inquiryNo}`, { to: inq.customerEmail, from: from ?? null, delivered, subject: v.subject }, tx);
   });
-  await addHistory(inquiryId, actor, "mail", `${kind === "sanction" ? "Sanction" : "Disbursement"} mail sent to ${inq.customerEmail} — ${v.subject}`);
-  return { ok: true };
+  await addHistory(inquiryId, actor, "mail", `${kind === "sanction" ? "Sanction" : "Disbursement"} mail sent ${delivered ? `from ${from} ` : ""}to ${inq.customerEmail} — ${v.subject}`);
+  return { ok: true, delivered, from };
 }

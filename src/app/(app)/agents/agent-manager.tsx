@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { KeyRound, LogOut, Plus, ShieldCheck } from "lucide-react";
+import { KeyRound, LogOut, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";
@@ -78,6 +78,8 @@ export function AgentManager() {
   const [editing, setEditing] = useState<UserDoc | null>(null);
   const [pwFor, setPwFor] = useState<UserDoc | null>(null);
   const [newPw, setNewPw] = useState("");
+  const [edit, setEdit] = useState<{ agent: UserDoc; name: string; email: string; phone: string } | null>(null);
+  const [del, setDel] = useState<{ agent: UserDoc; unassign: boolean; error: string } | null>(null);
   const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm<CreateV>({ resolver: zodResolver(createSchema) });
   const agents = data?.items.filter((u) => u.role === "AGENT") ?? [];
   const admins = data?.items.filter((u) => u.role === "ADMIN") ?? [];
@@ -98,9 +100,11 @@ export function AgentManager() {
                   <label className="flex items-center gap-2 text-xs text-slate-500">Active
                     <Switch checked={a.active} aria-label={`Active: ${a.name}`} onCheckedChange={async (c) => { await act(() => api(`/api/agents/${a.uid}`, { method: "PATCH", json: { active: c } }), c ? "Agent activated" : "Agent deactivated"); reload(); }} />
                   </label>
+                  <Button size="sm" variant="secondary" onClick={() => setEdit({ agent: a, name: a.name, email: a.email, phone: a.phone ?? "" })}><Pencil className="h-3.5 w-3.5" /> Edit</Button>
                   <Button size="sm" variant="secondary" onClick={() => setEditing(a)}><ShieldCheck className="h-3.5 w-3.5" /> Permissions</Button>
                   <Button size="sm" variant="ghost" onClick={() => { setPwFor(a); setNewPw(""); }}><KeyRound className="h-3.5 w-3.5" /> Reset password</Button>
                   <Button size="sm" variant="ghost" onClick={() => act(() => api(`/api/agents/${a.uid}/sessions`, { method: "DELETE" }), "Signed out everywhere")}><LogOut className="h-3.5 w-3.5" /> Sign out everywhere</Button>
+                  <Button size="sm" variant="ghost" aria-label={`Delete ${a.name}`} onClick={() => setDel({ agent: a, unassign: false, error: "" })}><Trash2 className="h-3.5 w-3.5 text-red-600" /> Delete</Button>
                 </div>
               </li>
             ))}
@@ -122,6 +126,40 @@ export function AgentManager() {
         </form>
       </Modal>
       {editing && <PermissionEditor agent={editing} onClose={() => setEditing(null)} onSaved={reload} />}
+      <Modal open={!!edit} onOpenChange={(o) => !o && setEdit(null)} title="Edit agent" description={edit?.agent.email}>
+        {edit && (
+          <div className="space-y-4">
+            <Field label="Name"><Input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
+            <Field label="Email (login)" hint="Changing this changes the agent's login email."><Input type="email" value={edit.email} onChange={(e) => setEdit({ ...edit, email: e.target.value })} /></Field>
+            <Field label="Phone"><Input value={edit.phone} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} /></Field>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button variant="secondary" onClick={() => setEdit(null)}>Cancel</Button>
+              <Button disabled={edit.name.trim().length < 2 || !edit.email.includes("@")} onClick={async () => {
+                const ok = await act(() => api(`/api/agents/${edit.agent.uid}`, { method: "PATCH", json: { name: edit.name, email: edit.email, phone: edit.phone } }), "Agent updated");
+                if (ok) { setEdit(null); reload(); }
+              }}>Save changes</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={!!del} onOpenChange={(o) => !o && setDel(null)} title="Delete agent?" description={del?.agent.name}>
+        {del && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600">This permanently removes {del.agent.name}&apos;s login. History, payments and audit entries are kept. To stop access without deleting, use the Active switch instead.</p>
+            {del.error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{del.error}</div>}
+            <label className="flex items-start gap-2 text-sm text-slate-700"><input type="checkbox" className="mt-1 h-4 w-4" checked={del.unassign} onChange={(e) => setDel({ ...del, unassign: e.target.checked })} /> Move this agent&apos;s inquiries, EMIs and loans to &quot;Unassigned&quot;</label>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button variant="secondary" onClick={() => setDel(null)}>Cancel</Button>
+              <Button variant="destructive" onClick={async () => {
+                try { await api(`/api/agents/${del.agent.uid}?unassign=${del.unassign}`, { method: "DELETE" }); const { toast } = await import("@/components/ui/toast"); toast.success("Agent deleted"); setDel(null); reload(); }
+                catch (x) { setDel({ ...del, error: x instanceof Error ? x.message : "Failed to delete" }); }
+              }}>Delete agent</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
       <Modal open={!!pwFor} onOpenChange={(o) => !o && setPwFor(null)} title="Reset password" description={pwFor?.name}>
         <div className="space-y-4">
           <Field label="New password" hint="At least 8 characters. The agent is signed out immediately."><Input type="password" autoComplete="new-password" value={newPw} onChange={(e) => setNewPw(e.target.value)} /></Field>

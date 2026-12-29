@@ -171,3 +171,23 @@ test.describe("mobile 390px", () => {
     expect(errors).toEqual([]);
   });
 });
+
+test("UI: admin edits and deletes an agent; brand name shown", async ({ page }) => {
+  const errors = await setup(page);
+  const s = rnd();
+  const r = await page.context().request.post("/api/agents", { data: { name: `Temp Agent ${s}`, email: `tmp_${s}@test.com`, password: "AgentPass123", permissions: [] } });
+  expect(r.ok()).toBeTruthy();
+  await page.goto("/agents");
+  await expect(page).toHaveTitle(/Rakshitdhan Micro Finance/);
+  const row = page.getByTestId(`agent-tmp_${s}@test.com`);
+  await row.getByRole("button", { name: "Edit" }).click();
+  let dlg = page.getByRole("dialog");
+  await dlg.getByLabel("Name").fill(`Renamed ${s}`);
+  await dlg.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText(`Renamed ${s}`)).toBeVisible();
+  await page.getByTestId(`agent-tmp_${s}@test.com`).getByRole("button", { name: /Delete/ }).click();
+  dlg = page.getByRole("dialog");
+  await dlg.getByRole("button", { name: "Delete agent" }).click();
+  await expect(page.getByText(`Renamed ${s}`)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

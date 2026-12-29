@@ -18,7 +18,7 @@ export type Settings = {
 };
 
 export const DEFAULT_SETTINGS: Settings = {
-  companyName: "LoanDesk CRM",
+  companyName: "Rakshitdhan Micro Finance",
   paymentPlatforms: EMI_PLATFORM_DEFAULTS,
   paymentModes: PAYMENT_MODE_DEFAULTS,
   callStatuses: CALL_STATUS_DEFAULTS,

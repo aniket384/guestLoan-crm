@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 set -a; . ./.env.emulator; set +a
 npm run build
 SEED_ADMIN_EMAIL=admin@test.com SEED_ADMIN_PASSWORD='Passw0rd!123' SEED_ADMIN_NAME='Test Admin' npx tsx --conditions=react-server scripts/seed.ts
+export MAIL_TRANSPORT=json
 PORT=${SUITE_PORT:-3100}
 export API_BASE="http://127.0.0.1:$PORT"
 PORT=$PORT bash scripts/start-standalone.sh >/tmp/loancrm-server.log 2>&1 &

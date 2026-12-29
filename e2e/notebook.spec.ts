@@ -100,8 +100,14 @@ async function composeAndSend(page: Page, kind: "sanction" | "disbursement", tit
   await expect(dlg.getByLabel("Subject")).toHaveValue(new RegExp(kind === "sanction" ? "sanction" : "disbursement", "i"));
   await expect(dlg.getByLabel("Message")).toContainText(cust);
   await expect(dlg.getByRole("link", { name: "Open in email client" })).toHaveAttribute("href", /^mailto:/);
-  await dlg.getByRole("button", { name: "Mark as sent" }).click();
-  await expect(page.getByText(`${title} recorded as sent`)).toBeVisible();
+  if (kind === "sanction") {
+    await expect(dlg.getByText(/From: .* <sales@guestloan\.com>/)).toBeVisible();
+    await dlg.getByRole("button", { name: "Send email" }).click();
+    await expect(page.getByText(`${title} sent from sales@guestloan.com`)).toBeVisible();
+  } else {
+    await dlg.getByRole("button", { name: "Mark as sent" }).click();
+    await expect(page.getByText(`${title} recorded as sent`)).toBeVisible();
+  }
   await expect(page.locator("tr", { hasText: cust }).first().getByText("Sent")).toBeVisible();
 }
 
@@ -110,7 +116,7 @@ test("P2-mail: Sanction Mail and Disbursement Mail screens work for admin", asyn
   await composeAndSend(page, "sanction", "Sanction Mail");
   await composeAndSend(page, "disbursement", "Disbursement Mail");
   await page.goto(inquiryUrl);
-  await expect(page.getByText(/Sanction mail sent to/)).toBeVisible();
+  await expect(page.getByText(/Sanction mail sent from sales@guestloan\.com to/)).toBeVisible();
   await expect(page.getByText(/Disbursement mail sent to/)).toBeVisible();
 });
 

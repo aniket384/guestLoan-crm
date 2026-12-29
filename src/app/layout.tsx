@@ -7,7 +7,7 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "LoanDesk CRM", template: "%s · LoanDesk CRM" },
+  title: { default: "Rakshitdhan Micro Finance", template: "%s · Rakshitdhan Micro Finance" },
   description: "Loan inquiry, document verification and collection CRM",
 };
 

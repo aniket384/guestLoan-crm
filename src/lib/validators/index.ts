@@ -84,6 +84,7 @@ export const agentCreateSchema = z.object({
 });
 export const agentUpdateSchema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
+  email: z.string().trim().toLowerCase().email().max(200).optional(),
   phone: z.string().trim().max(20).optional(),
   active: z.boolean().optional(),
   permissions: z.array(z.string()).optional(),
