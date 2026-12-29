@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { ADMIN, uiLogin } from "./helpers";
 
 const widths = [360, 390, 430, 768, 1024, 1280, 1440];
-const pages = ["/dashboard", "/inquiries", "/inquiries/new", "/documents", "/applications", "/sanction-mail", "/disbursement-mail", "/daily-sales", "/daily-collections", "/agents", "/collections", "/collections?tab=reminders", "/collections?tab=defaulters", "/collections?tab=fees", "/settings"];
+const pages = ["/dashboard", "/inquiries", "/inquiries/new", "/documents", "/applications", "/disbursement-mail", "/daily-sales", "/daily-collections", "/agents", "/collections", "/collections?tab=reminders", "/collections?tab=defaulters", "/collections?tab=fees", "/settings"];
 
 for (const w of widths) {
   test(`no horizontal overflow at ${w}px`, async ({ page }) => {

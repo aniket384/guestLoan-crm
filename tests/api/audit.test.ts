@@ -72,7 +72,7 @@ describe("authentication & session", () => {
     expect(sc.toLowerCase()).toMatch(/max-age=0|expires=/);
   });
   it("protected pages redirect to /login, login page is public", async () => {
-    for (const p of ["/dashboard", "/inquiries", "/collections", "/agents", "/settings", "/sanction-mail"]) {
+    for (const p of ["/dashboard", "/inquiries", "/collections", "/agents", "/settings", "/disbursement-mail"]) {
       const r = await fetch(`${BASE}${p}`, { redirect: "manual" });
       expect([302, 303, 307, 308], p).toContain(r.status);
       expect(r.headers.get("location")).toContain("/login");

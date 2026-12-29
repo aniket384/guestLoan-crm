@@ -15,12 +15,12 @@ test("agent: empty state, restricted nav, direct URL blocked, logout ends sessio
   await uiLogin(page, agent.email, agent.password);
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav.getByRole("link", { name: "Inquiry" })).toBeVisible();
-  for (const l of ["Agent Management", "Settings", "Daily Sales", "Collection Management", "Sanction Mail", "Disbursement Mail"]) {
+  for (const l of ["Agent Management", "Settings", "Daily Sales", "Collection Management", "Disbursement Mail"]) {
     await expect(nav.getByRole("link", { name: l })).toHaveCount(0);
   }
   await page.goto("/inquiries");
   await expect(page.getByText("No records found").or(page.getByText(/no inquiries/i)).first()).toBeVisible();
-  for (const p of ["/agents", "/settings", "/sanction-mail", "/disbursement-mail", "/daily-sales", "/collections", "/inquiries/new"]) {
+  for (const p of ["/agents", "/settings", "/disbursement-mail", "/daily-sales", "/collections", "/inquiries/new"]) {
     await page.goto(p);
     await expect(page, p).toHaveURL(/forbidden/);
   }

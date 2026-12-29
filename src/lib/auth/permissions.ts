@@ -20,7 +20,6 @@ export const NAV: NavItem[] = [
   { key: "inquiry", href: "/inquiries", icon: "FileText", perm: "inquiry.view" },
   { key: "documents", href: "/documents", icon: "FileCheck2", perm: "documents.view" },
   { key: "application", href: "/applications", icon: "ClipboardList", perm: "application.view" },
-  { key: "sanction", href: "/sanction-mail", icon: "MailCheck", perm: "sanction.view" },
   { key: "disbursement", href: "/disbursement-mail", icon: "Send", perm: "disbursement.view" },
   { key: "sales", href: "/daily-sales", icon: "TrendingUp", perm: "sales.view" },
   { key: "daily-collections", href: "/daily-collections", icon: "Wallet", perm: "collections.view" },

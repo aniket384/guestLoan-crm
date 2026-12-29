@@ -18,7 +18,7 @@ const customer = { name: `Notebook ${sfx}`, email: `nb_${sfx}@mail.com`, phone: 
 
 beforeAll(async () => {
   expect((await admin.login(ADMIN.email, ADMIN.password)).status).toBe(200);
-  const r = await admin.post("/api/agents", { name: `NB Agent ${sfx}`, email: `nbagent_${sfx}@test.com`, password: "AgentPass123", permissions: ["inquiry.view", "inquiry.create", "inquiry.edit", "documents.view", "documents.upload", "application.view", "collections.view", "collections.record_payment", "sanction.view", "sanction.send"] });
+  const r = await admin.post("/api/agents", { name: `NB Agent ${sfx}`, email: `nbagent_${sfx}@test.com`, password: "AgentPass123", permissions: ["inquiry.view", "inquiry.create", "inquiry.edit", "documents.view", "documents.upload", "application.view", "collections.view", "collections.record_payment"] });
   agentUid = r.data.uid;
   expect((await agent.login(`nbagent_${sfx}@test.com`, "AgentPass123")).status).toBe(200);
   const inq = await agent.post("/api/inquiries", { customer, remarks: "walk-in" });
@@ -125,43 +125,34 @@ describe("Page 4 — Documents checklist", () => {
   });
 });
 
-describe("Page 2 — Sanction mail & Disbursement mail", () => {
-  const body = { subject: "Loan sanction", body: "Dear customer, your loan is sanctioned.", remarks: "via CRM" };
+describe("Page 2 — Disbursement mail (the sanction mail is sent separately by agents, outside the CRM)", () => {
+  const body = { subject: "Loan disbursement", body: "Your loan has been disbursed.", remarks: "via CRM" };
   it("blocked until the application is Approved", async () => {
     await admin.post(`/api/inquiries/${inquiryId}/status`, { status: "In Process" });
-    expect((await admin.post(`/api/mail/sanction/${inquiryId}`, body)).status).toBe(409);
-    expect(ids((await admin.get("/api/mail/sanction")).data.items.map((i: { id: string }) => ({ id: i.id })))).not.toContain(inquiryId);
+    expect((await admin.post(`/api/mail/disbursement/${inquiryId}`, body)).status).toBe(409);
+    expect(ids((await admin.get("/api/mail/disbursement")).data.items.map((i: { id: string }) => ({ id: i.id })))).not.toContain(inquiryId);
   });
-  it("approved applications appear; sanction mail can be recorded", async () => {
+  it("approved applications appear; disbursement mail can be recorded and re-recorded", async () => {
     await admin.post(`/api/inquiries/${inquiryId}/status`, { status: "Approved" });
-    const q = (await admin.get("/api/mail/sanction")).data.items;
-    const row = q.find((i: { id: string }) => i.id === inquiryId);
+    const row = (await admin.get("/api/mail/disbursement")).data.items.find((i: { id: string }) => i.id === inquiryId);
     expect(row.mail).toBeNull();
     expect(row.customerEmail).toBe(customer.email);
-    expect((await admin.post(`/api/mail/sanction/${inquiryId}`, { subject: "x", body: "short" })).status).toBe(400);
-    expect((await admin.post(`/api/mail/sanction/${inquiryId}`, body)).status).toBe(200);
-    const after = (await admin.get("/api/mail/sanction")).data.items.find((i: { id: string }) => i.id === inquiryId);
-    expect(after.mail.subject).toBe("Loan sanction");
+    expect((await admin.post(`/api/mail/disbursement/${inquiryId}`, { subject: "x", body: "short" })).status).toBe(400);
+    expect((await admin.post(`/api/mail/disbursement/${inquiryId}`, body)).status).toBe(200);
+    const after = (await admin.get("/api/mail/disbursement")).data.items.find((i: { id: string }) => i.id === inquiryId);
+    expect(after.mail.subject).toBe("Loan disbursement");
     expect(after.mail.count).toBe(1);
-    expect((await admin.post(`/api/mail/sanction/${inquiryId}`, body)).status).toBe(200);
-    expect((await admin.get("/api/mail/sanction")).data.items.find((i: { id: string }) => i.id === inquiryId).mail.count).toBe(2);
-  });
-  it("disbursement mail is independent of sanction mail", async () => {
-    const q = (await admin.get("/api/mail/disbursement")).data.items.find((i: { id: string }) => i.id === inquiryId);
-    expect(q.mail).toBeNull();
-    expect((await admin.post(`/api/mail/disbursement/${inquiryId}`, { subject: "Loan disbursement", body: "Your loan has been disbursed.", remarks: "" })).status).toBe(200);
+    expect((await admin.post(`/api/mail/disbursement/${inquiryId}`, body)).status).toBe(200);
+    expect((await admin.get("/api/mail/disbursement")).data.items.find((i: { id: string }) => i.id === inquiryId).mail.count).toBe(2);
     const h = (await admin.get(`/api/inquiries/${inquiryId}`)).data.history.map((x: { text: string }) => x.text);
-    expect(h.some((t: string) => t.startsWith("Sanction mail sent"))).toBe(true);
     expect(h.some((t: string) => t.startsWith("Disbursement mail sent"))).toBe(true);
   });
-  it("permissions: agent has sanction.send but not disbursement.*; unknown kind rejected", async () => {
-    expect((await agent.post(`/api/mail/sanction/${inquiryId}`, body)).status).toBe(200);
+  it("the sanction mail feature is gone; agent without disbursement permission is refused; unknown kind rejected", async () => {
+    expect((await admin.get("/api/mail/sanction")).status).toBe(400);
+    expect((await admin.post(`/api/mail/sanction/${inquiryId}`, body)).status).toBe(400);
     expect((await agent.get("/api/mail/disbursement")).status).toBe(403);
     expect((await agent.post(`/api/mail/disbursement/${inquiryId}`, body)).status).toBe(403);
     expect((await admin.get("/api/mail/bogus")).status).toBe(400);
-    await admin.patch(`/api/agents/${agentUid}`, { permissions: ["inquiry.view", "sanction.view"] });
-    expect((await agent.post(`/api/mail/sanction/${inquiryId}`, body)).status).toBe(403);
-    expect((await agent.get("/api/mail/sanction")).status).toBe(200);
   });
 });
 

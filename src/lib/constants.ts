@@ -25,7 +25,6 @@ export const PERMISSION_CATALOG = {
   inquiry: { label: "Inquiry", actions: { view: "View", create: "Create", edit: "Edit", assign: "Assign agent", archive: "Archive" } },
   documents: { label: "Documents", actions: { view: "View", upload: "Upload", download: "Download", verify: "Verify" } },
   application: { label: "Application", actions: { view: "View", edit: "Edit status", approve: "Approve / Complete" } },
-  sanction: { label: "Sanction Mail", actions: { view: "View", send: "Send / record mail" } },
   disbursement: { label: "Disbursement Mail", actions: { view: "View", send: "Send / record mail" } },
   sales: { label: "Daily Sales", actions: { view: "View", export: "Export CSV" } },
   collections: {

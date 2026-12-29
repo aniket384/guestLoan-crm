@@ -25,7 +25,7 @@ Next.js pages (server components) + API routes ──► Firebase Admin SDK ─�
 ### Roles and permissions
 * `ADMIN`: everything. `AGENT`: only the permissions an admin enables on **Agent Management → Permissions**.
 * Catalog (`src/lib/constants.ts`): inquiry (view, create, edit, assign, archive), documents (view, upload, download, verify),
-  application (view, edit, approve), sanction (view, send), disbursement (view, send), sales (view, export), collections (view, manage_emi,
+  application (view, edit, approve), disbursement (view, send), sales (view, export), collections (view, manage_emi,
   record_payment, view_full_pan, export, manage_fees).
 * Agents can never change their own permissions (admin-only API; admins cannot edit themselves there either).
 
@@ -45,7 +45,7 @@ Design decisions
 * **PAN** is masked (`ABXXXXX34F`) everywhere unless the user has `collections.view_full_pan`. Defaulter search by PAN needs the complete PAN for restricted users (prevents partial-match leakage).
 * **Documents**: files go to Storage via the API (type + 10 MB checks); there are no public or signed URLs — `GET /api/documents/file` authorizes and streams. Every access is audit-logged.
 * **Aadhaar** is a document/status item only. No UIDAI integration.
-* **Sanction Mail / Disbursement Mail** (handwritten page 2): list Approved/Completed applications; compose from a template, open in the email client (mailto) and mark as sent. The server sends no email; add SMTP/SendGrid for that.
+* **Disbursement Mail** (handwritten page 2): lists Approved/Completed applications; compose from a template, open in the email client (mailto) and mark as sent. The server sends no email. The loan sanction mail is not part of the CRM; agents send it separately.
 * **Employment proof**: ID card or offer letter — either satisfies the requirement.
 * Test evidence: see `TEST_REPORT.md`.
 

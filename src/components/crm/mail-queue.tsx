@@ -19,7 +19,7 @@ import type { MailRow } from "@/lib/services/mails";
 
 export function MailQueue({ kind, canSend, company }: { kind: MailKind; canSend: boolean; company: string }) {
   const pg = useLimit();
-  const { data, loading, error, reload } = useFetch<{ items: MailRow[]; meta: PageMeta; sender?: { from: string | null; canDeliver: boolean } }>(`/api/mail/${kind}?limit=${pg.limit}`);
+  const { data, loading, error, reload } = useFetch<{ items: MailRow[]; meta: PageMeta }>(`/api/mail/${kind}?limit=${pg.limit}`);
   const [sel, setSel] = useState<MailRow | null>(null);
   const [filter, setFilter] = useState<"all" | "pending" | "sent">("all");
   const rows = (data?.items ?? []).filter((r) => filter === "all" || (filter === "sent" ? !!r.mail : !r.mail));
@@ -50,12 +50,12 @@ export function MailQueue({ kind, canSend, company }: { kind: MailKind; canSend:
           </div>
         )} />
       <ListNotice meta={data?.meta} onMore={pg.more} noun="applications" />
-      {sel && <Composer key={sel.id} kind={kind} row={sel} canSend={canSend} company={company} sender={data?.sender} onClose={() => setSel(null)} onDone={reload} />}
+      {sel && <Composer key={sel.id} kind={kind} row={sel} canSend={canSend} company={company} onClose={() => setSel(null)} onDone={reload} />}
     </Card>
   );
 }
 
-function Composer({ kind, row, canSend, company, sender, onClose, onDone }: { kind: MailKind; row: MailRow; canSend: boolean; company: string; sender?: { from: string | null; canDeliver: boolean }; onClose: () => void; onDone: () => void }) {
+function Composer({ kind, row, canSend, company, onClose, onDone }: { kind: MailKind; row: MailRow; canSend: boolean; company: string; onClose: () => void; onDone: () => void }) {
   const t = mailTemplate(kind, { customerName: row.customerName, inquiryNo: row.inquiryNo, company });
   const [subject, setSubject] = useState(row.mail?.subject ?? t.subject);
   const [body, setBody] = useState(row.mail?.body ?? t.body);
@@ -63,7 +63,7 @@ function Composer({ kind, row, canSend, company, sender, onClose, onDone }: { ki
   const [busy, setBusy] = useState(false);
   const mailto = `mailto:${encodeURIComponent(row.customerEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   return (
-    <Modal open onOpenChange={(o) => !o && onClose()} wide title={`${MAIL_LABEL[kind]} — ${row.inquiryNo}`} description={`${sender?.from ? `From: ${company} <${sender.from}> · ` : ""}To: ${row.customerEmail}`}>
+    <Modal open onOpenChange={(o) => !o && onClose()} wide title={`${MAIL_LABEL[kind]} — ${row.inquiryNo}`} description={`To: ${row.customerEmail}`}>
       <div className="space-y-4">
         <Field label="Subject"><Input value={subject} onChange={(e) => setSubject(e.target.value)} readOnly={!canSend} /></Field>
         <Field label="Message"><Textarea rows={9} value={body} onChange={(e) => setBody(e.target.value)} readOnly={!canSend} /></Field>
@@ -76,10 +76,10 @@ function Composer({ kind, row, canSend, company, sender, onClose, onDone }: { ki
               <Button variant="secondary" asChild><a href={mailto}><ExternalLink className="h-4 w-4" /> Open in email client</a></Button>
               <Button variant="success" loading={busy} disabled={subject.trim().length < 3 || body.trim().length < 10} onClick={async () => {
                 setBusy(true);
-                const ok = await act(() => api(`/api/mail/${kind}/${row.id}`, { method: "POST", json: { subject, body, remarks } }), sender?.canDeliver ? `${MAIL_LABEL[kind]} sent from ${sender.from}` : `${MAIL_LABEL[kind]} recorded as sent`);
+                const ok = await act(() => api(`/api/mail/${kind}/${row.id}`, { method: "POST", json: { subject, body, remarks } }), `${MAIL_LABEL[kind]} recorded as sent`);
                 setBusy(false);
                 if (ok) { onDone(); onClose(); }
-              }}><CheckCircle2 className="h-4 w-4" /> {sender?.canDeliver ? (row.mail ? "Resend email" : "Send email") : "Mark as sent"}</Button>
+              }}><CheckCircle2 className="h-4 w-4" /> Mark as sent</Button>
             </>
           )}
         </div>

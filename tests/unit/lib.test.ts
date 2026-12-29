@@ -84,9 +84,9 @@ describe("permissions", () => {
     expect(scopeAgentId(user("AGENT"))).toBe("u1");
     expect(scopeAgentId(user("ADMIN"))).toBeNull();
   });
-  it("navigation has the notebook order incl. Sanction / Disbursement Mail", () => {
+  it("navigation has the notebook order incl. Disbursement Mail", () => {
     const keys = navFor(user("ADMIN")).map((n) => n.key);
-    expect(keys.slice(0, 7)).toEqual(["dashboard", "inquiry", "documents", "application", "sanction", "disbursement", "sales"]);
+    expect(keys.slice(0, 6)).toEqual(["dashboard", "inquiry", "documents", "application", "disbursement", "sales"]);
   });
   it("catalog covers the notebook examples", () => {
     for (const p of ["inquiry.view", "inquiry.create", "inquiry.edit", "documents.view", "documents.upload", "documents.verify", "application.view", "application.edit", "application.approve", "collections.view", "collections.record_payment"]) {

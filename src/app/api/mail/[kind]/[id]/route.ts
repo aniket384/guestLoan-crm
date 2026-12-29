@@ -7,7 +7,7 @@ import { mailRecordSchema } from "@/lib/validators";
 export const POST = handle(async (req: Request, { params }: { params: Promise<{ kind: string; id: string }> }) => {
   const u = await requireApiUser();
   const { kind: k, id } = await params;
-  const kind = parse(z.enum(["sanction", "disbursement"]), k);
+  const kind = parse(z.enum(["disbursement"]), k);
   if (!can(u, `${kind}.send`)) throw forbidden("Missing permission");
   return recordMail(u, kind, id, await parseBody(req, mailRecordSchema));
 });

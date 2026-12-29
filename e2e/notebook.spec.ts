@@ -17,7 +17,7 @@ test("P2-nav: dashboard shows the five notebook sections plus Daily Sales / Dail
   await uiLogin(page, ADMIN.email, ADMIN.password);
   const nav = page.getByRole("navigation", { name: "Main" });
   const labels = await nav.getByRole("link").allInnerTexts();
-  expect(labels.slice(0, 7).map((l) => l.trim())).toEqual(["Dashboard", "Inquiry", "Document Verification", "Application Status", "Sanction Mail", "Disbursement Mail", "Daily Sales"]);
+  expect(labels.slice(0, 6).map((l) => l.trim())).toEqual(["Dashboard", "Inquiry", "Document Verification", "Application Status", "Disbursement Mail", "Daily Sales"]);
   expect(labels.map((l) => l.trim())).toContain("Daily Collections");
   // dashboard statistics
   for (const t of ["Total inquiries", "In process", "Documentation pending", "Verification pending", "Approved", "Completed", "Total daily sales", "Daily collections", "Pending collections", "Overdue collections"]) {
@@ -30,7 +30,7 @@ test("P2-nav: dashboard shows the five notebook sections plus Daily Sales / Dail
 
 test("agent works through the UI: create inquiry, upload documents, cannot verify", async ({ page, browser, request }) => {
   await apiLogin(request, ADMIN.email, ADMIN.password);
-  const r = await request.post("/api/agents", { data: { name: agent.name, email: agent.email, password: agent.password, permissions: ["inquiry.view", "inquiry.create", "inquiry.edit", "documents.view", "documents.upload", "application.view", "sanction.view", "sanction.send"] } });
+  const r = await request.post("/api/agents", { data: { name: agent.name, email: agent.email, password: agent.password, permissions: ["inquiry.view", "inquiry.create", "inquiry.edit", "documents.view", "documents.upload", "application.view"] } });
   expect(r.ok()).toBeTruthy();
   await uiLogin(page, agent.email, agent.password);
   await page.goto("/inquiries/new");
@@ -90,44 +90,35 @@ test("agent works through the UI: create inquiry, upload documents, cannot verif
   await actx.close();
 });
 
-async function composeAndSend(page: Page, kind: "sanction" | "disbursement", title: string) {
-  await page.goto(`/${kind}-mail`);
+async function composeAndSend(page: Page, title: string) {
+  await page.goto("/disbursement-mail");
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
   const row = page.locator("tr", { hasText: cust }).first();
   await expect(row.getByText("Not sent")).toBeVisible();
   await row.getByRole("button", { name: "Compose" }).click();
   const dlg = page.getByRole("dialog");
-  await expect(dlg.getByLabel("Subject")).toHaveValue(new RegExp(kind === "sanction" ? "sanction" : "disbursement", "i"));
+  await expect(dlg.getByLabel("Subject")).toHaveValue(/disbursement/i);
   await expect(dlg.getByLabel("Message")).toContainText(cust);
   await expect(dlg.getByRole("link", { name: "Open in email client" })).toHaveAttribute("href", /^mailto:/);
-  if (kind === "sanction") {
-    await expect(dlg.getByText(/From: .* <sales@guestloan\.com>/)).toBeVisible();
-    await dlg.getByRole("button", { name: "Send email" }).click();
-    await expect(page.getByText(`${title} sent from sales@guestloan.com`)).toBeVisible();
-  } else {
-    await dlg.getByRole("button", { name: "Mark as sent" }).click();
-    await expect(page.getByText(`${title} recorded as sent`)).toBeVisible();
-  }
+  await dlg.getByRole("button", { name: "Mark as sent" }).click();
+  await expect(page.getByText(`${title} recorded as sent`)).toBeVisible();
   await expect(page.locator("tr", { hasText: cust }).first().getByText("Sent")).toBeVisible();
 }
 
-test("P2-mail: Sanction Mail and Disbursement Mail screens work for admin", async ({ page }) => {
+test("P2-mail: Disbursement Mail screen works for admin; Sanction Mail page is gone", async ({ page }) => {
   await uiLogin(page, ADMIN.email, ADMIN.password);
-  await composeAndSend(page, "sanction", "Sanction Mail");
-  await composeAndSend(page, "disbursement", "Disbursement Mail");
+  await composeAndSend(page, "Disbursement Mail");
   await page.goto(inquiryUrl);
-  await expect(page.getByText(/Sanction mail sent from sales@guestloan\.com to/)).toBeVisible();
   await expect(page.getByText(/Disbursement mail sent to/)).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Sanction Mail" })).toHaveCount(0);
+  expect((await page.goto("/sanction-mail"))?.status()).toBe(404);
 });
 
-test("agent without disbursement permission cannot open Disbursement Mail; sanction allowed", async ({ page }) => {
+test("agent without disbursement permission cannot open Disbursement Mail", async ({ page }) => {
   await uiLogin(page, agent.email, agent.password);
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Sanction Mail" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Disbursement Mail" })).toHaveCount(0);
   await page.goto("/disbursement-mail");
   await expect(page).toHaveURL(/\/forbidden/);
-  await page.goto("/sanction-mail");
-  await expect(page.locator("tr", { hasText: cust }).first()).toBeVisible();
 });
 
 test("P1: Collection page exposes EMI records, reminders, defaulters and fee updates", async ({ page }) => {

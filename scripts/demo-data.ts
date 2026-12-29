@@ -1,5 +1,5 @@
 /* Populate a TEST environment with realistic dummy data through the app's own API (as admin):
-   inquiries in every status, uploaded + verified documents, applications, sanction/disbursement
+   inquiries in every status, uploaded + verified documents, applications, disbursement
    mail records, EMIs (paid / partly paid / upcoming / overdue), payments in several modes,
    fee updates, remarks and defaulters (by PAN).
    Idempotent: skips when the demo customers already exist. All demo customers use @example.com emails.
@@ -36,19 +36,19 @@ async function upload(inqId: string, key: string, name: string) {
 type Case = {
   name: string; email: string; phone: string; pan: string; res: "Owned" | "Rented"; salaryDate: number; address: string; office: string;
   status: "In Process" | "Documentation Pending" | "Verification Pending" | "Approved" | "Completed";
-  assign: boolean; docs: "none" | "partial" | "all"; verify: "none" | "some" | "all"; sanction?: boolean; disburse?: boolean;
+  assign: boolean; docs: "none" | "partial" | "all"; verify: "none" | "some" | "all"; disburse?: boolean;
   emis?: { due: number; amount: string; pay?: { amount: string; mode: string; platform: string; txn: string; daysAgo: number } }[];
 };
 const CASES: Case[] = [
   { name: "Demo Rahul Verma", email: "rahul.verma@example.com", phone: "9810000001", pan: "ABCPV1234A", res: "Rented", salaryDate: 1, address: "14 MG Road, Pune 411001", office: "Infosys, Hinjewadi, Pune", status: "In Process", assign: true, docs: "none", verify: "none" },
   { name: "Demo Priya Sharma", email: "priya.sharma@example.com", phone: "9810000002", pan: "BCDPS2345B", res: "Owned", salaryDate: 7, address: "22 Lake View, Bengaluru 560001", office: "Wipro, Sarjapur, Bengaluru", status: "Documentation Pending", assign: true, docs: "partial", verify: "none" },
   { name: "Demo Amit Patel", email: "amit.patel@example.com", phone: "9810000003", pan: "CDEPP3456C", res: "Rented", salaryDate: 10, address: "5 Satellite Rd, Ahmedabad 380015", office: "TCS, GIFT City, Gandhinagar", status: "Verification Pending", assign: true, docs: "all", verify: "some" },
-  { name: "Demo Sneha Iyer", email: "sneha.iyer@example.com", phone: "9810000004", pan: "DEFPI4567D", res: "Owned", salaryDate: 5, address: "8 Anna Nagar, Chennai 600040", office: "Zoho, Estancia, Chennai", status: "Approved", assign: true, docs: "all", verify: "all", sanction: true,
+  { name: "Demo Sneha Iyer", email: "sneha.iyer@example.com", phone: "9810000004", pan: "DEFPI4567D", res: "Owned", salaryDate: 5, address: "8 Anna Nagar, Chennai 600040", office: "Zoho, Estancia, Chennai", status: "Approved", assign: true, docs: "all", verify: "all",
     emis: [{ due: -60, amount: "12000", pay: { amount: "12000", mode: "UPI", platform: "UPI", txn: "UPI2026101200123", daysAgo: 58 } }, { due: -30, amount: "12000", pay: { amount: "12000", mode: "Bank Transfer", platform: "Bank Transfer", txn: "NEFT88231901", daysAgo: 29 } }, { due: 5, amount: "12000" }, { due: 35, amount: "12000" }] },
-  { name: "Demo Vikram Singh", email: "vikram.singh@example.com", phone: "9810000005", pan: "EFGPS5678E", res: "Rented", salaryDate: 15, address: "31 Civil Lines, Jaipur 302006", office: "Genpact, Mahindra SEZ, Jaipur", status: "Completed", assign: true, docs: "all", verify: "all", sanction: true, disburse: true,
+  { name: "Demo Vikram Singh", email: "vikram.singh@example.com", phone: "9810000005", pan: "EFGPS5678E", res: "Rented", salaryDate: 15, address: "31 Civil Lines, Jaipur 302006", office: "Genpact, Mahindra SEZ, Jaipur", status: "Completed", assign: true, docs: "all", verify: "all", disburse: true,
     emis: [{ due: -90, amount: "20000", pay: { amount: "20000", mode: "Cash", platform: "Cash", txn: "", daysAgo: 88 } }, { due: -45, amount: "20000", pay: { amount: "10000", mode: "UPI", platform: "UPI", txn: "UPI2026102700456", daysAgo: 44 } }, { due: -15, amount: "20000" }, { due: 15, amount: "20000" }] },
   { name: "Demo Neha Gupta", email: "neha.gupta@example.com", phone: "9810000006", pan: "FGHPG6789F", res: "Owned", salaryDate: 28, address: "9 Sector 21, Noida 201301", office: "HCL, Sector 126, Noida", status: "Approved", assign: true, docs: "all", verify: "all" },
-  { name: "Demo Karan Mehta", email: "karan.mehta@example.com", phone: "9810000007", pan: "GHIPM7890G", res: "Rented", salaryDate: 3, address: "17 Bandra West, Mumbai 400050", office: "HDFC, Lower Parel, Mumbai", status: "Completed", assign: true, docs: "all", verify: "all", sanction: true, disburse: true,
+  { name: "Demo Karan Mehta", email: "karan.mehta@example.com", phone: "9810000007", pan: "GHIPM7890G", res: "Rented", salaryDate: 3, address: "17 Bandra West, Mumbai 400050", office: "HDFC, Lower Parel, Mumbai", status: "Completed", assign: true, docs: "all", verify: "all", disburse: true,
     emis: [{ due: -120, amount: "25000", pay: { amount: "25000", mode: "Cheque", platform: "Other", txn: "CHQ004521", daysAgo: 118 } }, { due: -75, amount: "25000" }, { due: -40, amount: "25000" }, { due: -5, amount: "25000" }] },
   { name: "Demo Anjali Rao", email: "anjali.rao@example.com", phone: "9810000008", pan: "", res: "Owned", salaryDate: 20, address: "3 Jubilee Hills, Hyderabad 500033", office: "", status: "In Process", assign: false, docs: "none", verify: "none" },
 ];
@@ -92,7 +92,6 @@ async function main() {
         for (const k of keys) await step(`verify ${k}`, () => api(`/api/inquiries/${id}/documents/${k}`, { method: "PATCH", body: JSON.stringify({ action: "verify" }) }));
       }
       if (c.status !== "In Process") await step("status", () => post(`/api/inquiries/${id}/status`, { status: c.status, remarks: `Moved to ${c.status} (demo data).` }));
-      if (c.sanction) await step("sanction mail", () => post(`/api/mail/sanction/${id}`, { subject: `Loan sanction letter — ${c.name}`, body: `Dear ${c.name}, your loan has been sanctioned. Please find the sanction terms attached.`, remarks: "Sent by demo seed" }));
       if (c.disburse) await step("disbursement mail", () => post(`/api/mail/disbursement/${id}`, { subject: `Loan disbursement confirmation — ${c.name}`, body: `Dear ${c.name}, the loan amount has been disbursed to your account.`, remarks: "Sent by demo seed" }));
 
       let n = 1;

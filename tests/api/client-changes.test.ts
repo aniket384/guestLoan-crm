@@ -13,22 +13,6 @@ describe("company name", () => {
   });
 });
 
-describe("sanction mail sender", () => {
-  it("sanction mail is delivered from sales@guestloan.com; disbursement has no fixed sender", async () => {
-    const agent = await makeAgent(admin, "M", BASE_PERMS);
-    const inq = await makeInquiry(admin, agent.client, "Approved");
-    const q = (await admin.get("/api/mail/sanction")).data;
-    expect(q.sender).toEqual({ from: "sales@guestloan.com", canDeliver: true });
-    const r = await admin.post(`/api/mail/sanction/${inq}`, { subject: "Loan sanction", body: "Dear customer, your loan is sanctioned.", remarks: "" });
-    expect(r.status).toBe(200);
-    expect(r.data).toMatchObject({ delivered: true, from: "sales@guestloan.com" });
-    const d = (await admin.get("/api/mail/disbursement")).data;
-    expect(d.sender.from).toBeNull();
-    const r2 = await admin.post(`/api/mail/disbursement/${inq}`, { subject: "Loan disbursement", body: "Dear customer, your loan is disbursed.", remarks: "" });
-    expect(r2.data).toMatchObject({ delivered: false, from: null });
-  });
-});
-
 describe("agent edit and delete (admin only)", () => {
   it("admin edits name/email/phone; rename propagates; email clash is 409; agents cannot", async () => {
     const a = await makeAgent(admin, "E", BASE_PERMS);

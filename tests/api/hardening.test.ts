@@ -231,7 +231,7 @@ describe("pagination metadata on every capped list", () => {
   const mk = (i: number) => ({ customer: { name: `Page ${i} ${sfx}`, email: `pg${i}_${sfx}@mail.com`, phone: "9876500001", address: "9 Test Road", pan: `PGAGE123${i}Z`, residenceType: "Owned" } });
   const ids: string[] = [];
   beforeAll(async () => {
-    const a = await newAgent("pg", ["inquiry.view", "inquiry.create", "documents.view", "application.view", "collections.view", "collections.manage_emi", "collections.record_payment", "collections.manage_fees", "sales.view", "sanction.view"]);
+    const a = await newAgent("pg", ["inquiry.view", "inquiry.create", "documents.view", "application.view", "collections.view", "collections.manage_emi", "collections.record_payment", "collections.manage_fees", "sales.view", "disbursement.view"]);
     agentUid = a.uid;
     expect((await agent.login(a.email, PASS)).status).toBe(200);
     for (let i = 0; i < 5; i++) {
@@ -270,7 +270,7 @@ describe("pagination metadata on every capped list", () => {
   });
   it("mail queue: metadata present and paging works across approved applications", async () => {
     for (const id of ids.slice(0, 3)) expect((await admin.post(`/api/inquiries/${id}/status`, { status: "Approved" })).status).toBe(200);
-    const { seen, meta } = await walk("/api/mail/sanction", "items", 2);
+    const { seen, meta } = await walk("/api/mail/disbursement", "items", 2);
     expect(new Set(seen).size).toBe(seen.length);
     expect(seen.length).toBe(meta.matched);
     for (const id of ids.slice(0, 3)) expect(seen).toContain(id);
@@ -341,7 +341,7 @@ describe("pagination metadata on every capped list", () => {
     for (const id of ids) expect(got.has(id), id).toBe(true);
   });
   it("rejects out-of-range paging parameters on every list", async () => {
-    for (const p of ["/api/applications", "/api/documents/queue", "/api/mail/sanction", "/api/defaulters", "/api/fee-updates", "/api/daily-sales", "/api/daily-collections"]) {
+    for (const p of ["/api/applications", "/api/documents/queue", "/api/mail/disbursement", "/api/defaulters", "/api/fee-updates", "/api/daily-sales", "/api/daily-collections"]) {
       expect((await agent.get(`${p}?limit=0`)).status, p).toBe(400);
       expect((await agent.get(`${p}?limit=1001`)).status, p).toBe(400);
       expect((await agent.get(`${p}?offset=-1`)).status, p).toBe(400);

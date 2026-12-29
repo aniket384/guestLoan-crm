@@ -4,7 +4,7 @@ import { can } from "@/lib/auth/permissions";
 import { listMailQueue } from "@/lib/services/mails";
 import { pageParams } from "@/lib/services/paging";
 
-const kindSchema = z.enum(["sanction", "disbursement"]);
+const kindSchema = z.enum(["disbursement"]);
 
 export const GET = handle(async (req: Request, { params }: { params: Promise<{ kind: string }> }) => {
   const u = await requireApiUser();
